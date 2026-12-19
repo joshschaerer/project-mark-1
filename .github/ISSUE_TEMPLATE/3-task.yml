@@ -1,0 +1,18 @@
+name: Task
+description: A concrete piece of technical work, usually one pull request.
+type: Task
+projects: ["joshschaerer/1"]
+body:
+  - type: textarea
+    id: work
+    attributes:
+      label: Work
+      description: What needs to be done.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      value: |
+        - [ ] 

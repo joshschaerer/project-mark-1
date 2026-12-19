@@ -1,0 +1,27 @@
+name: Story
+description: Functionality for the player (or the developer, for tooling), part of an epic.
+title: "As a player I can "
+type: Feature
+projects: ["joshschaerer/1"]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: Story
+      description: As a player (or developer) I can … so that …
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable conditions that must be true when this is done.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Design references, open questions.
