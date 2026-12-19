@@ -13,3 +13,6 @@ Build/*/
 
 # Claude local overrides
 .claude/settings.local.json
+
+# Personal editor/tool settings
+.obsidian/
