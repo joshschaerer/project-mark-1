@@ -1,0 +1,15 @@
+# Unreal generated
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/*/
+!Build/*/Resources/
+.vs/
+*.xcworkspace
+*.xcodeproj
+*.sln
+.DS_Store
+
+# Claude local overrides
+.claude/settings.local.json

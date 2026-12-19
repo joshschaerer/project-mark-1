@@ -1,0 +1,10 @@
+{
+  "enabledMcpjsonServers": ["unreal-mcp"],
+  "permissions": {
+    "allow": [
+      "mcp__unreal-mcp__list_toolsets",
+      "mcp__unreal-mcp__describe_toolsets",
+      "mcp__unreal-mcp__describe_tools"
+    ]
+  }
+}
