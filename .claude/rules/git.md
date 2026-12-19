@@ -46,10 +46,22 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
     with `gh project item-edit`).
   - Assignee: `@me` (`gh pr create --assignee @me`).
   - A PR without an issue (housekeeping) still gets labels, milestone, project and assignee, chosen as for an issue.
-- Required checks (`.github/workflows/pr-checks.yml`): PR title, PR metadata, Repo hygiene, C++ format. When changing types,
+- Required checks: PR title, PR metadata, Repo hygiene, C++ format (`.github/workflows/pr-checks.yml`) and
+  `code-review` (a commit status, see below). When changing types,
   scopes or label groups, update that workflow too.
-- Reviewers: none. Before merging, run `/code-review` and post its findings as PR comments.
+- Reviewers: none. The review is done with `/code-review` (see "Code review" below).
 - The squash-merge commit message is the PR title only.
+
+## Code review
+Every PR needs a `code-review` commit status on its head commit before it can merge. A new push removes it.
+1. Run `/code-review <level> <PR#> --comment` at `medium` or higher. Findings are posted as inline comments.
+2. Fix the findings, or answer them in their comment thread when they don't apply. After every push, review again.
+3. Post a summary comment on the PR: the level, the reviewed commit, the findings and how each was resolved.
+4. Post the status on the reviewed head commit, linking to that summary:
+   `gh api repos/joshschaerer/project-mark-1/statuses/<sha> -f context=code-review -f state=success
+   -f description="<level> · <n> findings, <resolution>" -f target_url=<summary comment url>`
+- Only post `success` for the commit that was actually reviewed, and only once every finding is resolved.
+- Use `state=failure` when findings are still open and the PR should not merge.
 
 ## Attribution
 - No AI attribution anywhere: no `Co-Authored-By` lines and no "Generated with Claude Code" footers, in commits or PRs.
