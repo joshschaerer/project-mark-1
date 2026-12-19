@@ -58,7 +58,8 @@ Every PR needs a `code-review` commit status on its head commit before it can me
 Branch protection also blocks merging while any review thread is unresolved.
 1. Check out the PR's branch, then run `/code-review <level> <branch>` at `medium` or higher. The review agent can't
    use `gh`, so it must review the checked-out branch. Verify each finding, then post the confirmed ones as inline
-   review comments: `gh api repos/joshschaerer/project-mark-1/pulls/<n>/reviews` with `commit_id` and `comments`.
+   review comments: `gh api repos/joshschaerer/project-mark-1/pulls/<n>/reviews` with `commit_id`, `comments` and
+   `event=COMMENT` (without `event` the review stays pending and invisible).
 2. Address every finding: fix it, or explain in its thread why it doesn't apply. Then reply in the thread
    (`Fixed in <sha>.` or the reason) and resolve it:
    `gh api graphql -f query='mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}' -f t=<thread id>`.

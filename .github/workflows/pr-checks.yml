@@ -73,7 +73,9 @@ jobs:
             if (pr.assignees.length === 0)
               errors.push('Missing an assignee.');
 
-            const refs = body.split(/^## References\s*$/m)[1];
+            const clean = body.replace(/<!--[\s\S]*?-->/g, '');
+            const after = clean.split(/^## References\s*$/m)[1];
+            const refs = after === undefined ? undefined : after.split(/^## /m)[0];
             if (refs === undefined)
               errors.push('Missing a `## References` section.');
             else if (!/^(Closes|Part of|Follow-up:?) #\d+\s*$/mi.test(refs) && !/^none\s*$/mi.test(refs))
@@ -99,7 +101,7 @@ jobs:
           lfs: false   # check the committed LFS pointers, not the downloaded files
       - name: No generated Unreal folders
         run: |
-          bad=$(git ls-files | grep -E '^(Binaries|Intermediate|Saved|DerivedDataCache)/' || true)
+          bad=$(git ls-files | grep -E '(^|/)(Binaries|Intermediate|Saved|DerivedDataCache)/' || true)
           if [ -n "$bad" ]; then echo "::error::Generated folders are tracked:"; echo "$bad" | head -20; exit 1; fi
           echo "OK"
       - name: LFS files are pointers
@@ -109,6 +111,7 @@ jobs:
             attr=$(git check-attr filter -- "$f" | sed 's/.*: //')
             [ "$attr" = "lfs" ] || continue
             count=$((count+1))
+            [ -s "$f" ] || continue   # Git LFS keeps empty files as empty blobs
             if ! head -c 40 "$f" | grep -q '^version https://git-lfs'; then
               echo "::error file=$f::Committed as a raw binary instead of through Git LFS"; fail=1
             fi
