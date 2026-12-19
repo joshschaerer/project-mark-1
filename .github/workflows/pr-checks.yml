@@ -1,0 +1,165 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, assigned, unassigned, milestoned, demilestoned]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Keep in sync with .claude/rules/git.md
+          types: |
+            feat
+            fix
+            refactor
+            content
+            tune
+            test
+            docs
+            chore
+          scopes: |
+            player
+            camera
+            combat
+            ai
+            ui
+            level
+            input
+            audio
+            vfx
+            core
+            build
+            tooling
+          requireScope: false
+          subjectPattern: ^[a-z0-9].*[^.]$
+          subjectPatternError: |
+            The summary "{subject}" must start lowercase and must not end with a period.
+
+  metadata:
+    name: PR metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            // Rules: .claude/rules/git.md and .claude/rules/issues.md
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: context.payload.pull_request.number,
+            });
+            const labels = pr.labels.map(l => l.name);
+            const body = pr.body || '';
+            const errors = [];
+
+            if (!labels.some(l => l.startsWith('area:')))
+              errors.push('Missing an `area:*` label.');
+            if (!labels.some(l => l.startsWith('discipline:')))
+              errors.push('Missing a `discipline:*` label.');
+            if (!pr.milestone)
+              errors.push('Missing a milestone.');
+            if (pr.assignees.length === 0)
+              errors.push('Missing an assignee.');
+
+            const clean = body.replace(/<!--[\s\S]*?-->/g, '');
+            const after = clean.split(/^## References\s*$/m)[1];
+            const refs = after === undefined ? undefined : after.split(/^## /m)[0];
+            if (refs === undefined)
+              errors.push('Missing a `## References` section.');
+            else if (!/^(Closes|Part of|Follow-up:?) #\d+\s*$/mi.test(refs) && !/^none\s*$/mi.test(refs))
+              errors.push('References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`).');
+
+            const branch = pr.head.ref;
+            if (!/^(feat|fix|refactor|content|tune|test|docs|chore)\/(\d+-)?[a-z0-9]+(-[a-z0-9]+)*$/.test(branch))
+              errors.push(`Branch \`${branch}\` must be named \`<type>/<issue#>-<topic>\` (issue number optional for housekeeping).`);
+
+            if (errors.length) {
+              errors.forEach(e => core.error(e));
+              core.setFailed(`${errors.length} metadata problem(s).`);
+            } else {
+              core.info(`OK: labels ${labels.join(', ')}; milestone ${pr.milestone.title}; branch ${branch}.`);
+            }
+
+  hygiene:
+    name: Repo hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false   # check the committed LFS pointers, not the downloaded files
+      - name: No generated Unreal folders
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)(Binaries|Intermediate|Saved|DerivedDataCache)/' || true)
+          if [ -n "$bad" ]; then echo "::error::Generated folders are tracked:"; echo "$bad" | head -20; exit 1; fi
+          echo "OK"
+      - name: LFS files are pointers
+        run: |
+          fail=0; count=0
+          while IFS= read -r -d '' f; do
+            attr=$(git check-attr filter -- "$f" | sed 's/.*: //')
+            [ "$attr" = "lfs" ] || continue
+            count=$((count+1))
+            [ -s "$f" ] || continue   # Git LFS keeps empty files as empty blobs
+            if ! head -c 40 "$f" | grep -q '^version https://git-lfs'; then
+              echo "::error file=$f::Committed as a raw binary instead of through Git LFS"; fail=1
+            fi
+          done < <(git ls-files -z)
+          echo "Checked $count LFS-tracked files."
+          exit $fail
+      - name: No large files outside LFS
+        run: |
+          fail=0
+          while IFS= read -r -d '' f; do
+            [ -f "$f" ] || continue
+            size=$(stat -c %s "$f")
+            if [ "$size" -gt 5242880 ] && ! head -c 40 "$f" | grep -q '^version https://git-lfs'; then
+              echo "::error file=$f::$((size/1048576)) MB file outside LFS (limit 5 MB). Add its type to .gitattributes."; fail=1
+            fi
+          done < <(git ls-files -z)
+          [ $fail -eq 0 ] && echo "OK"
+          exit $fail
+
+  format:
+    name: C++ format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install clang-format
+        run: pip install clang-format==23.1.8   # keep in sync with .clang-format header
+      - name: Check formatting of changed C++ lines
+        run: |
+          # HEAD is the PR merge commit; its first parent is exactly the main it was merged into.
+          base=$(git rev-parse HEAD^1)
+          set +e
+          out=$(git clang-format --binary clang-format --diff --extensions h,hpp,cpp,inl "$base" -- Source 2>&1)
+          rc=$?
+          set -e
+          if echo "$out" | grep -q '^diff --git'; then
+            echo "::error::Changed C++ lines are not formatted. Run: git clang-format $base"
+            echo "$out"
+            { echo '### C++ format'; echo 'Run `git clang-format` on your changes:'; echo '```diff'; echo "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ $rc -ne 0 ] || ! echo "$out" | grep -qE 'no modified files to format|clang-format did not modify any files'; then
+            echo "::error::clang-format did not run cleanly (exit $rc): $out"
+            exit 1
+          fi
+          echo "OK: $out"

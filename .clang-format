@@ -1,0 +1,56 @@
+# Unreal Engine coding standard, approximated for clang-format (pinned: clang-format 23.1.8).
+# https://dev.epicgames.com/documentation/en-us/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++20
+
+# Tabs, 4 wide
+UseTab: ForContinuationAndIndentation
+IndentWidth: 4
+TabWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: All
+
+# Braces on their own line
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+AllowShortEnumsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+
+# Epic code doesn't wrap long lines
+ColumnLimit: 0
+
+# int32* Ptr, FVector& Ref
+PointerAlignment: Left
+DerivePointerAlignment: false
+
+# *.generated.h must stay the last include; never reorder includes
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+AlignAfterOpenBracket: DontAlign
+AlignTrailingComments: false
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignOperands: DontAlign
+BreakConstructorInitializers: BeforeComma
+ConstructorInitializerIndentWidth: 4
+BreakInheritanceList: BeforeColon
+SpaceAfterTemplateKeyword: true
+SpaceBeforeParens: ControlStatements
+FixNamespaceComments: false
+IndentCaseLabels: true
+KeepEmptyLines:
+  AtStartOfBlock: false
+MaxEmptyLinesToKeep: 2
+ReflowComments: Never
+
+# Unreal reflection macros are statements, not declarations
+StatementMacros: [UCLASS, USTRUCT, UENUM, UINTERFACE, UPROPERTY, UFUNCTION, GENERATED_BODY, GENERATED_UCLASS_BODY, GENERATED_USTRUCT_BODY, UE_DEPRECATED]
+AttributeMacros: [UPARAM, UMETA]
+WhitespaceSensitiveMacros: [TEXT, LOCTEXT, NSLOCTEXT]
