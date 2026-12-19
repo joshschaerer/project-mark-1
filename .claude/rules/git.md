@@ -39,6 +39,7 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 - The description follows `.github/pull_request_template.md`. In its References section, link issues one per line:
   `Closes #n` (closes on merge, one line per issue), `Part of #n` (links the story or epic without closing it),
   `Follow-up: #n` (new work found along the way).
+  A housekeeping PR without an issue writes `none` there.
 - A PR mirrors the issues it closes:
   - Labels: the same `area:*`, `discipline:*` and flag labels. If it closes several issues, use the union.
   - Milestone: the same milestone (`gh pr create --milestone <name>`).

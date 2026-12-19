@@ -136,6 +136,9 @@ jobs:
         with:
           fetch-depth: 0
           lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - name: Install clang-format
         run: pip install clang-format==23.1.8   # keep in sync with .clang-format header
       - name: Check formatting of changed C++ lines
@@ -143,11 +146,18 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           base=$(git merge-base "$BASE" HEAD)
-          out=$(git clang-format --binary clang-format --diff --extensions h,hpp,cpp,inl "$base" -- Source 2>&1 || true)
+          set +e
+          out=$(git clang-format --binary clang-format --diff --extensions h,hpp,cpp,inl "$base" -- Source 2>&1)
+          rc=$?
+          set -e
           if echo "$out" | grep -q '^diff --git'; then
             echo "::error::Changed C++ lines are not formatted. Run: git clang-format $base"
             echo "$out"
             { echo '### C++ format'; echo 'Run `git clang-format` on your changes:'; echo '```diff'; echo "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ $rc -ne 0 ] || ! echo "$out" | grep -qE 'no modified files to format|clang-format did not modify any files'; then
+            echo "::error::clang-format did not run cleanly (exit $rc): $out"
             exit 1
           fi
           echo "OK: $out"

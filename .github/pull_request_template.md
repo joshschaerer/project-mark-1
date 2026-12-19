@@ -12,6 +12,6 @@
 
 ## References
 <!-- One per line. "Closes" closes on merge; "Part of" only links; "Follow-up" for new work found along the way.
-     Design docs or decisions can be linked here too. -->
+     Design docs or decisions can be linked here too. Housekeeping PRs without an issue write "none". -->
 Closes #
 Part of #
