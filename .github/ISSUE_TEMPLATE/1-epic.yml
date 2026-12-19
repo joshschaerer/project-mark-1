@@ -1,0 +1,23 @@
+name: Epic
+description: A large area of the game, broken down into stories.
+title: "Epic: "
+type: Epic
+projects: ["joshschaerer/1"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What this area adds to the game and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What is in and what is explicitly out.
+  - type: textarea
+    id: stories
+    attributes:
+      label: Stories
+      description: Add stories as sub-issues; list rough ideas here until then.
