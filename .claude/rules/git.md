@@ -31,6 +31,8 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 - One logical change per commit.
 - Keep code changes and asset changes in separate commits where possible.
 - The project must compile at every commit.
+- Format changed C++ before committing: `git clang-format` (clang-format 23.1.8, `pip install clang-format==23.1.8`,
+  config in `.clang-format`). Only changed lines are checked; leave untouched code as it is.
 
 ## Pull requests
 - The title matches the final squash commit: `type(scope): summary`.
@@ -44,7 +46,7 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
     with `gh project item-edit`).
   - Assignee: `@me` (`gh pr create --assignee @me`).
   - A PR without an issue (housekeeping) still gets labels, milestone, project and assignee, chosen as for an issue.
-- Required checks (`.github/workflows/pr-checks.yml`): PR title, PR metadata, Repo hygiene. When changing types,
+- Required checks (`.github/workflows/pr-checks.yml`): PR title, PR metadata, Repo hygiene, C++ format. When changing types,
   scopes or label groups, update that workflow too.
 - Reviewers: none. Before merging, run `/code-review` and post its findings as PR comments.
 - The squash-merge commit message is the PR title only.

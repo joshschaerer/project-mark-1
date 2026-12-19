@@ -127,3 +127,27 @@ jobs:
           done < <(git ls-files -z)
           [ $fail -eq 0 ] && echo "OK"
           exit $fail
+
+  format:
+    name: C++ format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+      - name: Install clang-format
+        run: pip install clang-format==23.1.8   # keep in sync with .clang-format header
+      - name: Check formatting of changed C++ lines
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base=$(git merge-base "$BASE" HEAD)
+          out=$(git clang-format --binary clang-format --diff --extensions h,hpp,cpp,inl "$base" -- Source 2>&1 || true)
+          if echo "$out" | grep -q '^diff --git'; then
+            echo "::error::Changed C++ lines are not formatted. Run: git clang-format $base"
+            echo "$out"
+            { echo '### C++ format'; echo 'Run `git clang-format` on your changes:'; echo '```diff'; echo "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "OK: $out"
