@@ -142,10 +142,9 @@ jobs:
       - name: Install clang-format
         run: pip install clang-format==23.1.8   # keep in sync with .clang-format header
       - name: Check formatting of changed C++ lines
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          base=$(git merge-base "$BASE" HEAD)
+          # HEAD is the PR merge commit; its first parent is exactly the main it was merged into.
+          base=$(git rev-parse HEAD^1)
           set +e
           out=$(git clang-format --binary clang-format --diff --extensions h,hpp,cpp,inl "$base" -- Source 2>&1)
           rc=$?
