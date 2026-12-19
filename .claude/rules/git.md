@@ -2,7 +2,8 @@
 
 ## Branches
 - Never commit directly to `main`. Every change goes on a feature branch and is merged with a squash-merged pull request.
-- Branch names are `<type>/<short-topic>`, e.g. `feat/player-dash`, `fix/door-pathing`, `content/arena-01`.
+- Branch names are `<type>/<issue#>-<short-topic>`, e.g. `feat/12-player-dash`, `fix/20-door-pathing`.
+  Use `<type>/<short-topic>` only for housekeeping that has no issue.
 - Before committing, check the current branch. If it is `main`, create a branch first.
 
 ## Commit messages
@@ -20,8 +21,8 @@ Types:
 | `content` | asset-only changes (meshes, materials, levels, data-only Blueprints) |
 | `tune` | balance and feel values |
 | `test` | automation tests |
-| `docs` | design docs, decisions, CLAUDE.md |
-| `chore` | config, build, tooling, `.claude/` setup |
+| `docs` | design docs, decisions, README |
+| `chore` | config, build, tooling, CLAUDE.md and `.claude/` setup |
 
 Scopes: `player`, `camera`, `combat`, `ai`, `ui`, `level`, `input`, `audio`, `vfx`, `core`, `build`, `tooling`.
 They match the `area:*` labels. Omit the scope only for project-wide changes.
@@ -33,7 +34,19 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 
 ## Pull requests
 - The title matches the final squash commit: `type(scope): summary`.
-- The description follows `.github/pull_request_template.md`.
+- The description follows `.github/pull_request_template.md`. In its References section, link issues one per line:
+  `Closes #n` (closes on merge, one line per issue), `Part of #n` (links the story or epic without closing it),
+  `Follow-up: #n` (new work found along the way).
+- A PR mirrors the issues it closes:
+  - Labels: the same `area:*`, `discipline:*` and flag labels. If it closes several issues, use the union.
+  - Milestone: the same milestone (`gh pr create --milestone <name>`).
+  - Project: always "Project Mark 1", Status `In review` (`gh pr create --project "Project Mark 1"`, then set Status
+    with `gh project item-edit`).
+  - Assignee: `@me` (`gh pr create --assignee @me`).
+  - A PR without an issue (housekeeping) still gets labels, milestone, project and assignee, chosen as for an issue.
+- Required checks (`.github/workflows/pr-checks.yml`): PR title, PR metadata, Repo hygiene. When changing types,
+  scopes or label groups, update that workflow too.
+- Reviewers: none. Before merging, run `/code-review` and post its findings as PR comments.
 - The squash-merge commit message is the PR title only.
 
 ## Attribution
