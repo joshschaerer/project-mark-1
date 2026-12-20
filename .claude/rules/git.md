@@ -56,6 +56,8 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 ## Code review
 Every PR needs a `code-review` commit status on its head commit before it can merge. A new push removes it.
 Branch protection also blocks merging while any review thread is unresolved.
+Before every push, run `/pre-push` (`.claude/skills/pre-push/`): it replays the CI checks and runs a silent review
+loop until clean, so the PR only gets the final review below.
 1. Check out the PR's branch, then run `/code-review <level> <branch>` at `medium` or higher. The review agent can't
    use `gh`, so it must review the checked-out branch. Verify each finding, then post the confirmed ones as inline
    review comments: `gh api repos/joshschaerer/project-mark-1/pulls/<n>/reviews` with `commit_id`, `comments` and
@@ -65,7 +67,8 @@ Branch protection also blocks merging while any review thread is unresolved.
    `gh api graphql -f query='mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}' -f t=<thread id>`.
    Resolve a thread only once it has really been addressed. This applies to every review thread, including the user's.
    After every push, review again.
-3. Post a summary comment on the PR: the level, the reviewed commit, the findings and how each was resolved.
+3. Post a summary comment on the PR: the pre-review tally from `/pre-push`, the level, the reviewed commit, the
+   findings and how each was resolved.
 4. Post the status on the reviewed head commit, linking to that summary:
    `gh api repos/joshschaerer/project-mark-1/statuses/<sha> -f context=code-review -f state=success
    -f description="<level> · <n> findings, <resolution>" -f target_url=<summary comment url>`
