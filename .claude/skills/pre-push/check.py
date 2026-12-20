@@ -67,9 +67,14 @@ class Results:
 
 def current_pr():
     """The open PR for this branch. `gh pr view` also returns merged or closed PRs, so check the state."""
-    result = run("gh", "pr", "view", "--json", "number,state,title,body,labels,milestone,assignees", check=False)
+    try:
+        result = run("gh", "pr", "view", "--json", "number,state,title,body,labels,milestone,assignees", check=False)
+    except FileNotFoundError:
+        sys.exit("gh is not installed: brew install gh, then gh auth login.")
     if result.returncode != 0:
-        return None
+        if "no pull requests found" in result.stderr:
+            return None
+        sys.exit(f"gh pr view failed, so the PR can't be checked: {result.stderr.strip()}")
     pr = json.loads(result.stdout)
     return pr if pr["state"] == "OPEN" else None
 
@@ -77,12 +82,14 @@ def current_pr():
 def check_title(title):
     if title is None:
         return ["No PR yet: pass --title \"<planned title>\"."]
-    match = re.fullmatch(rf"({'|'.join(TYPES)})(?:\(([^)]+)\))?: (.+)", title)
+    # Like action-semantic-pull-request: optional `!` before the colon, several scopes separated by commas.
+    match = re.fullmatch(rf"({'|'.join(TYPES)})(?:\(([^)]+)\))?!?: (.+)", title)
     if not match:
         return [f"Title must be `type(scope): summary` with a type from: {', '.join(TYPES)}."]
     errors = []
-    if match.group(2) and match.group(2) not in SCOPES:
-        errors.append(f"Unknown scope `{match.group(2)}`; use one of: {', '.join(SCOPES)}.")
+    for scope in match.group(2).split(",") if match.group(2) else []:
+        if scope.strip() not in SCOPES:
+            errors.append(f"Unknown scope `{scope.strip()}`; use one of: {', '.join(SCOPES)}.")
     if not SUBJECT.search(match.group(3)):
         errors.append(f"Summary \"{match.group(3)}\" must start lowercase and must not end with a period.")
     return errors
