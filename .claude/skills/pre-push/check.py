@@ -66,8 +66,12 @@ class Results:
 
 
 def current_pr():
-    result = run("gh", "pr", "view", "--json", "number,title,body,labels,milestone,assignees,headRefName", check=False)
-    return json.loads(result.stdout) if result.returncode == 0 else None
+    """The open PR for this branch. `gh pr view` also returns merged or closed PRs, so check the state."""
+    result = run("gh", "pr", "view", "--json", "number,state,title,body,labels,milestone,assignees", check=False)
+    if result.returncode != 0:
+        return None
+    pr = json.loads(result.stdout)
+    return pr if pr["state"] == "OPEN" else None
 
 
 def check_title(title):
