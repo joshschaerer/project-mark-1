@@ -29,6 +29,7 @@ def run(*cmd, check=True, input=None):
     return subprocess.run(cmd, capture_output=True, text=True, check=check, input=input)
 
 
+START_DIR = Path.cwd()  # relative --body-file paths are resolved from here
 ROOT = Path(run("git", "rev-parse", "--show-toplevel").stdout.strip())
 os.chdir(ROOT)
 WORKFLOW = (ROOT / ".github/workflows/pr-checks.yml").read_text()
@@ -205,7 +206,7 @@ def main():
 
     pr = current_pr()
     title = args.title if args.title is not None else (pr["title"] if pr else None)
-    body = args.body_file.read_text() if args.body_file else (pr["body"] if pr else None)
+    body = (START_DIR / args.body_file).read_text() if args.body_file else (pr["body"] if pr else None)
 
     run("git", "fetch", "--quiet", "origin", "main")
     base = run("git", "merge-base", "origin/main", "HEAD").stdout.strip()
