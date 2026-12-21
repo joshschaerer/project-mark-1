@@ -18,9 +18,15 @@ UPROJECT = ROOT / "Mark_1.uproject"
 LOG = ROOT / "Saved" / "Logs" / "ue-build.log"
 MAX_ERRORS = 10
 
-# Clang diagnostics in either form UBT prints: "file:12:5: error: ..." or "file(12,5): error: ...".
-DIAG = re.compile(r"^(?P<loc>/\S.*?(?::\d+:\d+|\(\d+,\d+\))):\s*(?:fatal )?(?P<kind>error|warning):\s*(?P<msg>.*)$")
-UBT_ERROR = re.compile(r"^(?:Error|ERROR|BuildException|UnrealBuildTool Exception)\b.*|.*\berror\b:? .*Unable to .*", re.I)
+# Compiler and UnrealHeaderTool diagnostics: "file:12:5: error: ...", "file(12,5): error: ...",
+# "file.h(32): Error: ..." (UHT).
+DIAG = re.compile(r"^(?P<loc>/\S.*?(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\))):\s*(?:fatal )?(?P<kind>error|warning):\s*(?P<msg>.*)$",
+                  re.I)
+# Linker: '  "Foo()", referenced from:' after "Undefined symbols for architecture arm64:", then "ld: ...".
+UNDEFINED = re.compile(r'^\s*"(?P<sym>.+)", referenced from:')
+LINKER = re.compile(r"^ld: .*")
+# UnrealBuildTool's own errors (missing modules, bad Build.cs, ...).
+UBT_ERROR = re.compile(r"^(?:Error|ERROR): .*|.*BuildException.*")
 
 
 def engine_dir() -> Path:
@@ -60,13 +66,16 @@ def editor_running() -> bool:
 def summarize(lines: list[str]) -> list[str]:
     errors, seen = [], set()
     for line in lines:
-        line = line.rstrip()
-        m = DIAG.match(line.strip())
-        if m and m.group("kind") == "error":
+        text = line.strip()
+        m = DIAG.match(text)
+        u = UNDEFINED.match(line)
+        if m and m.group("kind").lower() == "error":
             loc = m.group("loc").replace(str(ROOT) + "/", "")
             item = f"{loc}: {m.group('msg')}"
-        elif UBT_ERROR.match(line.strip()) and "warning" not in line.lower():
-            item = line.strip()
+        elif u:
+            item = f"linker: undefined symbol {u.group('sym')}"
+        elif LINKER.match(text) or UBT_ERROR.match(text):
+            item = text
         else:
             continue
         if item not in seen:
@@ -123,7 +132,10 @@ def main() -> int:
         return 0
 
     errors = summarize(lines)
-    print(f"FAIL build (exit {code}). First errors:")
+    if errors:
+        print(f"FAIL build (exit {code}). First errors:")
+    else:
+        print(f"FAIL build (exit {code}). No error lines recognized; last log lines:")
     for e in errors[:MAX_ERRORS] or [l.rstrip() for l in lines[-15:]]:
         print(f"  {e}")
     if len(errors) > MAX_ERRORS:
