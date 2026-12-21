@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,7 +31,7 @@ DIAG = re.compile(r"^(?P<loc>/\S.*?(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\))):\s*(?:fat
                   re.I)
 # Linker: '  "Foo()", referenced from:' after "Undefined symbols for architecture arm64:", then "ld: ...".
 UNDEFINED = re.compile(r'^\s*"(?P<sym>.+)", referenced from:')
-LINKER = re.compile(r"^ld: .*")
+LINKER = re.compile(r"^ld: (?!warning).*")
 # UnrealBuildTool's own errors (missing modules, bad Build.cs, ...).
 UBT_ERROR = re.compile(r"^(?:Error|ERROR): .*|.*BuildException.*")
 
@@ -49,7 +50,7 @@ def engine_dir() -> Path:
 
 
 def version_tuple(text: str) -> tuple:
-    return tuple(int(p) for p in re.findall(r"\d+", text)[:3])
+    return (tuple(int(p) for p in re.findall(r"\d+", text)) + (0, 0, 0))[:3]
 
 
 def check_xcode(engine: Path) -> str:
@@ -84,6 +85,12 @@ def kill_group(proc: subprocess.Popen) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+def on_timeout(proc: subprocess.Popen, timed_out: threading.Event) -> None:
+    if proc.poll() is None:  # the build may have finished just before the timer fired
+        timed_out.set()
+        kill_group(proc)
 
 
 def summarize(lines: list[str]) -> list[str]:
@@ -134,12 +141,13 @@ def main() -> int:
     timed_out = threading.Event()
     with LOG.open("w") as log:
         steps = ([base[:1] + ["-Clean"] + base[1:]] if args.clean else []) + [base]
+        deadline = time.monotonic() + args.timeout  # one budget for the clean and build steps together
         for cmd in steps:
             lines: list[str] = []  # only the last step's output decides the result
             # Build.sh runs UBT as a child, so it gets its own process group and the whole group is killed.
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT,
                                     encoding="utf-8", errors="replace", start_new_session=True)
-            timer = threading.Timer(args.timeout, lambda p=proc: (timed_out.set(), kill_group(p)))
+            timer = threading.Timer(max(0.0, deadline - time.monotonic()), on_timeout, (proc, timed_out))
             timer.start()
             try:
                 for line in proc.stdout:
