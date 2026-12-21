@@ -50,7 +50,13 @@ def engine_dir() -> Path:
 
 
 def version_tuple(text: str) -> tuple:
-    return (tuple(int(p) for p in re.findall(r"\d+", text)) + (0, 0, 0))[:3]
+    return tuple(int(p) for p in re.findall(r"\d+", text))
+
+
+def version_in_range(version: str, lo: str, hi: str) -> bool:
+    """Compare on as many parts as each bound has, so a maximum of 27.9 includes 27.9.1."""
+    v, low, high = version_tuple(version), version_tuple(lo), version_tuple(hi)
+    return (v + (0,) * 3)[:len(low)] >= low and v[:len(high)] <= high
 
 
 def check_xcode(engine: Path) -> str:
@@ -69,7 +75,7 @@ def check_xcode(engine: Path) -> str:
         lo, hi = sdk["MinVersion"], sdk["MaxVersion"]
     except (OSError, ValueError, KeyError):
         return xcode
-    if not version_tuple(lo) <= version_tuple(xcode) <= version_tuple(hi):
+    if not version_in_range(xcode, lo, hi):
         sys.exit(f"FAIL Xcode {xcode}: this engine supports Xcode {lo} to {hi} ({sdk_file}).")
     return xcode
 
