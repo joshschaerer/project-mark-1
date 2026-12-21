@@ -121,9 +121,11 @@ def main() -> int:
     succeeded = code == 0 and "Failed" not in result
     log_rel = LOG.relative_to(ROOT)
     if succeeded:
-        m = next((re.search(r"run (\d+) action", l) for l in lines if "action(s)" in l), None)
-        built = bool(m and m.group(1) != "0")
-        print(f"PASS build ({m.group(1) + ' actions' if built else 'up to date'})")
+        # UBA prints "run N action(s)", the other executors "Building N actions with ..."; UBT prints
+        # "Target is up to date" when there was nothing to do.
+        built = not any("Target is up to date" in l for l in lines)
+        m = next(filter(None, (re.search(r"\b(\d+) action", l) for l in lines)), None)
+        print(f"PASS build ({(m.group(1) + ' actions') if m else 'built'})" if built else "PASS build (up to date)")
         if running and built:
             print("The editor hot reloads the new module (LogHotReload in its log). After changes to "
                   "UCLASS/USTRUCT/UPROPERTY/UFUNCTION declarations or constructors, restart the editor before "
