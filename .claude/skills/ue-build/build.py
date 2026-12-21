@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Build a Mark_1 target with UnrealBuildTool and print a short result.
+
+Usage: python3 .claude/skills/ue-build/build.py [--target Mark_1Editor] [--config Development] [--clean]
+
+The full UBT output goes to Saved/Logs/ue-build.log. Exit code 0 means the build succeeded.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+UPROJECT = ROOT / "Mark_1.uproject"
+LOG = ROOT / "Saved" / "Logs" / "ue-build.log"
+MAX_ERRORS = 10
+
+# Clang diagnostics in either form UBT prints: "file:12:5: error: ..." or "file(12,5): error: ...".
+DIAG = re.compile(r"^(?P<loc>/\S.*?(?::\d+:\d+|\(\d+,\d+\))):\s*(?:fatal )?(?P<kind>error|warning):\s*(?P<msg>.*)$")
+UBT_ERROR = re.compile(r"^(?:Error|ERROR|BuildException|UnrealBuildTool Exception)\b.*|.*\berror\b:? .*Unable to .*", re.I)
+
+
+def engine_dir() -> Path:
+    if os.environ.get("UE_ENGINE_DIR"):
+        return Path(os.environ["UE_ENGINE_DIR"]).expanduser()
+    version = json.loads(UPROJECT.read_text())["EngineAssociation"]
+    return Path(f"/Users/Shared/Epic Games/UE_{version}/Engine")
+
+
+def version_tuple(text: str) -> tuple:
+    return tuple(int(p) for p in re.findall(r"\d+", text)[:3])
+
+
+def check_xcode(engine: Path) -> str:
+    """Return the Xcode version, or exit if it is missing or outside the engine's supported range."""
+    try:
+        out = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True, check=True).stdout
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        sys.exit("FAIL Xcode: xcodebuild not found. Install Xcode and run `sudo xcode-select -s /Applications/Xcode.app`.")
+    xcode = out.split("\n")[0].replace("Xcode ", "").strip()
+    sdk_file = engine / "Config" / "Apple" / "Apple_SDK.json"
+    try:
+        sdk = json.loads(sdk_file.read_text())
+        lo, hi = sdk["MinVersion"], sdk["MaxVersion"]
+    except (OSError, ValueError, KeyError):
+        return xcode
+    if not version_tuple(lo) <= version_tuple(xcode) <= version_tuple(hi):
+        sys.exit(f"FAIL Xcode {xcode}: this engine supports Xcode {lo} to {hi} ({sdk_file}).")
+    return xcode
+
+
+def editor_running() -> bool:
+    out = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
+    return any("UnrealEditor" in line and "Mark_1.uproject" in line for line in out.splitlines())
+
+
+def summarize(lines: list[str]) -> list[str]:
+    errors, seen = [], set()
+    for line in lines:
+        line = line.rstrip()
+        m = DIAG.match(line.strip())
+        if m and m.group("kind") == "error":
+            loc = m.group("loc").replace(str(ROOT) + "/", "")
+            item = f"{loc}: {m.group('msg')}"
+        elif UBT_ERROR.match(line.strip()) and "warning" not in line.lower():
+            item = line.strip()
+        else:
+            continue
+        if item not in seen:
+            seen.add(item)
+            errors.append(item)
+    return errors
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--target", default="Mark_1Editor")
+    ap.add_argument("--config", default="Development", choices=["Debug", "DebugGame", "Development", "Shipping", "Test"])
+    ap.add_argument("--clean", action="store_true", help="delete the target's intermediates first (editor must be closed)")
+    args = ap.parse_args()
+
+    engine = engine_dir()
+    build_sh = engine / "Build" / "BatchFiles" / "Mac" / "Build.sh"
+    if not build_sh.exists():
+        sys.exit(f"FAIL engine: {build_sh} not found. Set UE_ENGINE_DIR to the engine's Engine folder.")
+    xcode = check_xcode(engine)
+    running = editor_running()
+    if args.clean and running:
+        sys.exit("FAIL clean: the editor is open. A clean build deletes the modules it has loaded; close it first.")
+
+    base = [str(build_sh), args.target, "Mac", args.config, f"-project={UPROJECT}", "-waitmutex"]
+    print(f"Engine: {engine.parent.name}  Xcode: {xcode}  Target: {args.target} {args.config}")
+    print("Mode: " + ("hot reload (editor open)" if running else "UnrealBuildTool (editor closed)"))
+
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    lines: list[str] = []
+    with LOG.open("w") as log:
+        steps = ([base[:1] + ["-Clean"] + base[1:]] if args.clean else []) + [base]
+        for cmd in steps:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT)
+            for line in proc.stdout:
+                log.write(line)
+                lines.append(line)
+            code = proc.wait()
+            if code != 0:
+                break
+
+    result = next((l.strip() for l in reversed(lines) if l.startswith("Result:")), "")
+    succeeded = code == 0 and "Failed" not in result
+    log_rel = LOG.relative_to(ROOT)
+    if succeeded:
+        m = next((re.search(r"run (\d+) action", l) for l in lines if "action(s)" in l), None)
+        built = bool(m and m.group(1) != "0")
+        print(f"PASS build ({m.group(1) + ' actions' if built else 'up to date'})")
+        if running and built:
+            print("The editor hot reloads the new module (LogHotReload in its log). After changes to "
+                  "UCLASS/USTRUCT/UPROPERTY/UFUNCTION declarations or constructors, restart the editor before "
+                  "trusting the result.")
+        print(f"Log: {log_rel}")
+        return 0
+
+    errors = summarize(lines)
+    print(f"FAIL build (exit {code}). First errors:")
+    for e in errors[:MAX_ERRORS] or [l.rstrip() for l in lines[-15:]]:
+        print(f"  {e}")
+    if len(errors) > MAX_ERRORS:
+        print(f"  ... {len(errors) - MAX_ERRORS} more")
+    print(f"Log: {log_rel}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
