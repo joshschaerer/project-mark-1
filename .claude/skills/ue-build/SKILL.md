@@ -24,7 +24,7 @@ Live Coding is Windows-only, so on macOS the Live Coding toolset never becomes r
   The numbered modules pile up in `Binaries/` (ignored) until the next editor start.
   Hot reload is fine for function bodies. After changes to reflected declarations (`UCLASS`, `USTRUCT`, `UPROPERTY`,
   `UFUNCTION`) or constructors, tell the user to restart the editor; never close it yourself.
-- `--clean` deletes the target's intermediates first and refuses to run while the editor is open.
+- `--clean` deletes the target's intermediates first and refuses to run while any Unreal editor is open.
 
 ## When it fails
 1. Fix the first error first; later ones are often follow-ons.

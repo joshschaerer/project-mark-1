@@ -58,9 +58,10 @@ def check_xcode(engine: Path) -> str:
     return xcode
 
 
-def editor_running() -> bool:
+def running_editors() -> list[str]:
+    """Command lines of running editors (not UnrealEditor-Cmd commandlets)."""
     out = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
-    return any("UnrealEditor" in line and "Mark_1.uproject" in line for line in out.splitlines())
+    return [l for l in out.splitlines() if "/UnrealEditor.app/Contents/MacOS/UnrealEditor" in l]
 
 
 def summarize(lines: list[str]) -> list[str]:
@@ -96,9 +97,11 @@ def main() -> int:
     if not build_sh.exists():
         sys.exit(f"FAIL engine: {build_sh} not found. Set UE_ENGINE_DIR to the engine's Engine folder.")
     xcode = check_xcode(engine)
-    running = editor_running()
-    if args.clean and running:
-        sys.exit("FAIL clean: the editor is open. A clean build deletes the modules it has loaded; close it first.")
+    editors = running_editors()
+    running = any(str(UPROJECT) in e for e in editors)
+    # An editor opened from Finder may not have the project on its command line, so --clean refuses on any editor.
+    if args.clean and editors:
+        sys.exit("FAIL clean: an Unreal editor is open. A clean build deletes the modules it has loaded; close it first.")
 
     base = [str(build_sh), args.target, "Mac", args.config, f"-project={UPROJECT}", "-waitmutex"]
     print(f"Engine: {engine.parent.name}  Xcode: {xcode}  Target: {args.target} {args.config}")
@@ -109,7 +112,8 @@ def main() -> int:
     with LOG.open("w") as log:
         steps = ([base[:1] + ["-Clean"] + base[1:]] if args.clean else []) + [base]
         for cmd in steps:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT,
+                                    encoding="utf-8", errors="replace")
             for line in proc.stdout:
                 log.write(line)
                 lines.append(line)
@@ -118,7 +122,8 @@ def main() -> int:
                 break
 
     result = next((l.strip() for l in reversed(lines) if l.startswith("Result:")), "")
-    succeeded = code == 0 and "Failed" not in result
+    # Build.sh maps some UBT exit codes to 0, so only a "Result: Succeeded" line counts as a pass.
+    succeeded = code == 0 and result.startswith("Result: Succeeded")
     log_rel = LOG.relative_to(ROOT)
     if succeeded:
         # UBA prints "run N action(s)", the other executors "Building N actions with ..."; UBT prints
