@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -78,6 +79,13 @@ def running_editors() -> list[str]:
     return [l for l in out.splitlines() if re.search(r"/UnrealEditor(-Mac-\w+)?\.app/Contents/MacOS/", l)]
 
 
+def kill_group(proc: subprocess.Popen) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def summarize(lines: list[str]) -> list[str]:
     errors, seen = [], set()
     for line in lines:
@@ -128,9 +136,10 @@ def main() -> int:
         steps = ([base[:1] + ["-Clean"] + base[1:]] if args.clean else []) + [base]
         for cmd in steps:
             lines: list[str] = []  # only the last step's output decides the result
+            # Build.sh runs UBT as a child, so it gets its own process group and the whole group is killed.
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT,
-                                    encoding="utf-8", errors="replace")
-            timer = threading.Timer(args.timeout, lambda p=proc: (timed_out.set(), p.kill()))
+                                    encoding="utf-8", errors="replace", start_new_session=True)
+            timer = threading.Timer(args.timeout, lambda p=proc: (timed_out.set(), kill_group(p)))
             timer.start()
             try:
                 for line in proc.stdout:
@@ -138,7 +147,7 @@ def main() -> int:
                     lines.append(line)
                 code = proc.wait()
             except KeyboardInterrupt:
-                proc.kill()
+                kill_group(proc)
                 raise
             finally:
                 timer.cancel()
