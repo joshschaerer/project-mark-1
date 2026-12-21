@@ -5,3 +5,8 @@ Repo: `project-mark-1`. Unreal project and module name: `Mark_1` (keep it in cod
 ## Rules
 - Git: branches, commit messages and PRs follow `.claude/rules/git.md`.
 - Planning: issues, sub-issues, the board and milestones follow `.claude/rules/issues.md`.
+
+## Build
+- Build after every C++ change: `/ue-build` (`python3 .claude/skills/ue-build/build.py`). It works with the editor
+  open (hot reload) or closed. Live Coding is Windows-only and not available on macOS.
+- Toolchain: Unreal Engine 5.9 (launcher build), Xcode 26.0.1, macOS on Apple silicon.
