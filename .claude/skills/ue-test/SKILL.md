@@ -13,7 +13,8 @@ python3 .claude/skills/ue-test/test.py [filter ...] [--no-build] [--timeout 1800
   own tests (maps, editor, functional tests), so that root would run them too.
 - Builds first with `/ue-build` so the tests never run stale code; `--no-build` skips that.
 - Runs `UnrealEditor-Cmd` headless (`-ExecCmds="Automation RunTests <filter>"`, `-NullRHI`). Startup takes 20 to 50 s.
-  It works with the editor open or closed; the open editor is not touched.
+  It works with the editor open or closed. With the editor open, the build step hot reloads it; pass on the
+  printed restart hint after reflection or constructor changes.
 - Prints `PASS` or `FAIL` per test, then each failing assertion as `file:line: message`, then a summary.
 - Exit code: `0` all passed, `1` a test failed or crashed, `2` nothing ran (no test matched, the build failed, or
   timeout). UnrealEditor-Cmd itself exits 0 even when tests fail, so only this script's exit code counts.

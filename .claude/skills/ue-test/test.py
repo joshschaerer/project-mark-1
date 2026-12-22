@@ -144,7 +144,7 @@ def main() -> int:
             print("FAIL tests: the build failed, nothing ran.")
             return 2
         for line in build.stdout.splitlines():  # e.g. a relink that did not link: the tests may run old code
-            if line.startswith(("Warning", "A source file", "Updated")):
+            if line.startswith(("Warning", "A source file", "Updated", "The editor hot reloads")):
                 print(f"Build: {line}")
     stale = stale_module()
     if stale:
