@@ -31,6 +31,11 @@ def workflow_list(key: str) -> list[str]:
 TYPES = workflow_list("types")
 
 
+def branch_pattern(number: int) -> str:
+    """<type>/<number>-<topic>, with the types and topic form of pr-checks.yml."""
+    return rf"(?:{'|'.join(TYPES)})/{number}-[a-z0-9]+(?:-[a-z0-9]+)*"
+
+
 def run(*cmd: str, check: bool = True, input: str | None = None) -> str:
     proc = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, input=input)
     if check and proc.returncode != 0:
@@ -59,7 +64,8 @@ def board_items(fields: list[dict]) -> dict[int, dict]:
     for page in api(f"{PROJECT}/items?per_page=100&fields={ids}", "--paginate", "--slurp"):
         for entry in page:
             content = entry.get("content") or {}
-            if entry.get("content_type") == "Issue" and "number" in content:
+            # the board is a user project: skip issues of other repositories with the same number
+            if entry.get("content_type") == "Issue" and content.get("repository_url", "").endswith(f"/repos/{REPO}"):
                 values = {f["name"]: ((f.get("value") or {}).get("name") or {}).get("raw")
                           for f in entry.get("fields", [])}
                 items[content["number"]] = {"id": entry["id"], "fields": values}
@@ -70,18 +76,26 @@ def parents(number: int) -> list[dict]:
     """Parent story, then epic (closest first)."""
     chain = []
     while True:
-        parent = api(f"repos/{REPO}/issues/{number}/parent", check=False)
-        if not parent or "number" not in parent:
-            return chain
+        proc = subprocess.run(["gh", "api", f"repos/{REPO}/issues/{number}/parent"], capture_output=True, text=True)
+        if proc.returncode != 0:
+            if "(HTTP 404)" in proc.stderr:  # no parent: the top of the chain
+                return chain
+            sys.exit(f"FAIL parent of #{number}: {proc.stderr.strip()}")
+        parent = json.loads(proc.stdout)
         chain.append(parent)
         number = parent["number"]
 
 
 def existing_branch(number: int) -> tuple[str, str, bool]:
-    """The issue's branch <type>/<number>-<topic> after a fetch: (name, ref to read it from, on origin), or ''."""
+    """The issue's branch after a fetch: (name, ref to read it from, on origin), or ''.
+
+    Local branches whose upstream is gone are skipped: their PR was merged (or the branch deleted), so a reopened
+    issue starts a new branch instead of resuming on squash-merged history.
+    """
     run("git", "fetch", "--quiet", "--prune", "origin")
-    refs = run("git", "branch", "--all", "--format=%(refname:short)").splitlines()
-    names = sorted({m.group(1) for r in refs for m in [re.match(rf"^(?:origin/)?([a-z]+/{number}-[\w.-]+)$", r)] if m})
+    lines = run("git", "branch", "--all", "--format=%(refname:short) %(upstream:track)").splitlines()
+    refs = [line.split()[0] for line in lines if line.strip() and "[gone]" not in line]
+    names = sorted({m.group(1) for r in refs for m in [re.fullmatch(rf"(?:origin/)?({branch_pattern(number)})", r)] if m})
     if not names:
         return "", "", False
     name = names[0]
@@ -133,7 +147,7 @@ def info(number: int) -> None:
 
 
 def start(number: int, branch: str, dry_run: bool) -> None:
-    if not re.fullmatch(rf"({'|'.join(TYPES)})/{number}-[a-z0-9]+(-[a-z0-9]+)*", branch):
+    if not re.fullmatch(branch_pattern(number), branch):
         sys.exit(f"FAIL branch: '{branch}' is not <type>/{number}-<topic> with a type from pr-checks.yml "
                  f"({', '.join(TYPES)}).")
     if api(f"repos/{REPO}/issues/{number}")["state"] != "open":
