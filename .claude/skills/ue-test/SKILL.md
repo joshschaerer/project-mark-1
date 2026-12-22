@@ -16,8 +16,9 @@ python3 .claude/skills/ue-test/test.py [filter ...] [--no-build] [--timeout 1800
   It works with the editor open or closed. With the editor open, the build step hot reloads it; pass on the
   printed restart hint after reflection or constructor changes.
 - Prints `PASS` or `FAIL` per test, then each failing assertion as `file:line: message`, then a summary.
-- Exit code: `0` all passed, `1` a test failed or crashed, `2` nothing ran (no test matched, the build failed, or
-  timeout). UnrealEditor-Cmd itself exits 0 even when tests fail, so only this script's exit code counts.
+- Exit code: `0` all passed, `1` a test failed, crashed or hung, `2` nothing ran (no test matched, the build
+  failed, or a timeout before any test started). UnrealEditor-Cmd itself exits 0 even when tests fail, so only this
+  script's exit code counts.
 - The HTML/JSON report is in `Saved/Automation/ue-test/report/`, the full log in `Saved/Automation/ue-test/ue-test.log`.
 
 ## Where failures point

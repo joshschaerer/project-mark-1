@@ -206,7 +206,11 @@ def main() -> int:
         print(f"FAIL tests: no automation tests matched '{test_filter}'. Log: {log_rel}")
         return 2
     if timed_out.is_set():
-        print(f"FAIL tests: stopped after {args.timeout}s. Log: {log_rel}")
+        hung = [t for t in tests_started if t not in completed]
+        if hung:  # a test that never finished is a failing test, not a setup problem
+            print(f"HUNG     {hung[-1]}\n\nFAIL tests: {hung[-1]} did not finish within {args.timeout}s. Log: {log_rel}")
+            return 1
+        print(f"FAIL tests: stopped after {args.timeout}s before any test started. Log: {log_rel}")
         return 2
     try:
         report = json.loads((report_dir / "index.json").read_text(encoding="utf-8-sig"))
