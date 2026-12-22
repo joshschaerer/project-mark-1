@@ -1,6 +1,6 @@
 ---
 name: pre-push
-description: Run before every push of a feature branch in Project Mark 1. Replays the required PR checks locally and runs a silent /code-review loop until clean, so the PR only gets the final review.
+description: Run before every push of a feature branch in Project Mark 1. Replays the required PR checks locally and reviews with /code-review until clean, so the PR only gets a confirming review.
 ---
 
 # Pre-push
@@ -22,15 +22,35 @@ python3 .claude/skills/pre-push/check.py [--title "<PR title>"] [--body-file <fi
   command, then commit.
 
 ## 2. Silent review loop
-1. With the branch checked out, run `/code-review medium <branch>` (or higher if the change warrants it).
+Review until the code is clean, so the public review in git.md only confirms it.
+
+1. With the branch checked out, run `/code-review medium <branch> --max-findings all`. Use the same level that the
+   public review will use (`medium` unless the change warrants more), so a clean round here predicts a clean PR.
+   `--max-findings all` lifts the cap on reported findings; the level still decides how hard it looks.
    The review agent can't use `gh`, so it reviews the checkout.
-2. Verify every finding against the code. Drop false positives, and note why for each.
-3. Fix the confirmed findings, commit them (one-line messages, see git.md), and rerun step 1.
-4. Repeat until a round has no confirmed findings. After 3 rounds, stop and ask the user.
+2. Verify every finding against the code. Dismiss false positives with a reason. Also dismiss findings about code or
+   structures that don't exist yet (a module, layout or caller nobody has written); if the concern is real for later,
+   create a follow-up issue instead.
+3. If a dismissed finding is likely to come back (the next review agent starts fresh and can't see the reason), add a
+   short code comment at that spot explaining the decision.
+4. Fix all confirmed findings of the round together. Before committing, check the fix itself: rerun the tests or
+   commands that cover it, and ask whether it adds complexity that the next round will review. Prefer the simpler fix.
+   Commit (one-line messages, see git.md) and rerun step 1.
+5. Start the next round. Keep going on your own while rounds find fewer or smaller confirmed findings.
+
+**Clean:** a round with no confirmed `important` findings at that level (dismissed ones are fine).
+Stop and ask the user, with a recommendation, only when:
+- a finding needs a design or scope decision;
+- the loop doesn't converge: the same findings come back, or fixes keep causing new ones (the approach may be wrong);
+- 8 rounds have passed (emergency brake).
 
 Post nothing to the PR during this loop. Keep a tally: rounds, findings fixed, findings dismissed.
 
 ## 3. Push
-Push only once the checks pass and the last review round was clean. Ask first, as git.md requires. Then run the
-public review from git.md "Code review". Its summary comment starts with the tally, e.g.
+Push only once the checks pass and the last review round was clean. Ask first, as git.md requires, and say whether the
+branch is ready: "review clean, ready to push", or what is still open and why. Then run the public review from
+git.md "Code review" at the same level. Its summary comment starts with the tally, e.g.
 `Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
+
+One topic per PR: if the review turns up fixes in another tool or area, put them on their own branch and PR, unless
+the change can't work without them.
