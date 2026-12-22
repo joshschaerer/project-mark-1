@@ -57,15 +57,17 @@ def board_fields() -> list[dict]:
     return [f for f in api(f"{PROJECT}/fields") if f["data_type"] == "single_select"]
 
 
-def board_items(fields: list[dict]) -> dict[int, dict]:
-    """Issue number to board item, with the values of the given fields by name."""
+def board_items(fields: list[dict], content_type: str = "Issue") -> dict[int, dict]:
+    """Issue (or PullRequest) number to board item, with the values of the given fields by name."""
     ids = ",".join(str(f["id"]) for f in fields)
     items = {}
     for page in api(f"{PROJECT}/items?per_page=100&fields={ids}", "--paginate", "--slurp"):
         for entry in page:
             content = entry.get("content") or {}
-            # the board is a user project: skip issues of other repositories with the same number
-            if entry.get("content_type") == "Issue" and content.get("repository_url", "").endswith(f"/repos/{REPO}"):
+            # the board is a user project: skip items of other repositories with the same number
+            # (issues have repository_url; pull requests only their URL)
+            repo_url = content.get("repository_url") or content.get("url", "").split("/pulls/")[0]
+            if entry.get("content_type") == content_type and repo_url.endswith(f"/repos/{REPO}"):
                 values = {f["name"]: ((f.get("value") or {}).get("name") or {}).get("raw")
                           for f in entry.get("fields", [])}
                 items[content["number"]] = {"id": entry["id"], "fields": values}

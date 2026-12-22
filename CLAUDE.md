@@ -6,7 +6,7 @@ Repo: `project-mark-1`. Unreal project and module name: `Mark_1` (keep it in cod
 - Git: branches, commit messages and PRs follow `.claude/rules/git.md`.
 - Planning: issues, sub-issues, the board and milestones follow `.claude/rules/issues.md`.
 - One session per issue: start each issue in a fresh session with `/start-issue <n>`, which also resumes work in
-  progress.
+  progress. Open its PR with `/open-pr`, which copies the issue's metadata and runs the reviews.
 
 ## Build
 - Build after every C++ change: `/ue-build` (`python3 .claude/skills/ue-build/build.py`). It works with the editor
