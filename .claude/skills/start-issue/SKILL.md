@@ -18,7 +18,7 @@ python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
   PR (state, checks, unresolved review threads). `linked_prs` lists every PR that mentions the issue, including merged
   ones whose branch is gone.
 - `start` checks out the branch (an existing one, or a new one from an up-to-date `main`) and sets the board status
-  as in issues.md Lifecycle 2. It refuses a closed issue, uncommitted changes to tracked files, a second branch for
+  as in issues.md Lifecycle 2. It refuses a closed issue, uncommitted changes on another branch, a second branch for
   the same issue, and names that don't follow git.md.
 
 ## Steps

@@ -86,16 +86,21 @@ def parents(number: int) -> list[dict]:
         number = parent["number"]
 
 
+def merged_pr(branch: str) -> bool:
+    return run("gh", "pr", "list", "-R", REPO, "--head", branch, "--state", "merged", "--json", "number",
+               "-q", "length") not in ("", "0")
+
+
 def existing_branch(number: int) -> tuple[str, str, bool]:
     """The issue's branch after a fetch: (name, ref to read it from, on origin), or ''.
 
-    Local branches whose upstream is gone are skipped: their PR was merged (or the branch deleted), so a reopened
-    issue starts a new branch instead of resuming on squash-merged history.
+    A local-only branch with a merged PR is skipped (origin deletes merged branches): a reopened issue starts a new
+    branch instead of resuming on squash-merged history.
     """
     run("git", "fetch", "--quiet", "--prune", "origin")
-    lines = run("git", "branch", "--all", "--format=%(refname:short) %(upstream:track)").splitlines()
-    refs = [line.split()[0] for line in lines if line.strip() and "[gone]" not in line]
+    refs = run("git", "branch", "--all", "--format=%(refname:short)").splitlines()
     names = sorted({m.group(1) for r in refs for m in [re.fullmatch(rf"(?:origin/)?({branch_pattern(number)})", r)] if m})
+    names = [n for n in names if f"origin/{n}" in refs or not merged_pr(n)]
     if not names:
         return "", "", False
     name = names[0]
@@ -167,8 +172,9 @@ def start(number: int, branch: str, dry_run: bool) -> None:
                  f"({', '.join(TYPES)}).")
     if api(f"repos/{REPO}/issues/{number}")["state"] != "open":
         sys.exit(f"FAIL #{number} is closed.")
-    if uncommitted_changes():
-        sys.exit("FAIL git: uncommitted changes to tracked files. Commit or stash them first.")
+    if run("git", "branch", "--show-current") != branch and uncommitted_changes():
+        sys.exit("FAIL git: uncommitted changes to tracked files on another branch. Commit them first, or ask the "
+                 "user what to do with them.")
 
     existing, _, remote = existing_branch(number)
     if existing and existing != branch:
@@ -181,7 +187,7 @@ def start(number: int, branch: str, dry_run: bool) -> None:
             steps.append((f"update {branch} from origin", ["git", "merge", "--ff-only", f"origin/{branch}"], None))
     else:
         if run("git", "branch", "--list", branch):
-            sys.exit(f"FAIL branch: a local {branch} is left whose origin branch is gone (merged or deleted). "
+            sys.exit(f"FAIL branch: a local {branch} is left from a merged PR. "
                      f"Pick another topic, or ask the user to check `git log origin/main..{branch}` and delete it.")
         steps += [("switch to main", ["git", "switch", "main"], None),
                   ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
