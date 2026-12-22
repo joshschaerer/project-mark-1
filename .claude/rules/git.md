@@ -58,8 +58,8 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 ## Code review
 Every PR needs a `code-review` commit status on its head commit before it can merge. A new push removes it.
 Branch protection also blocks merging while any review thread is unresolved.
-Before every push, run `/pre-push` (`.claude/skills/pre-push/`): it replays the CI checks and reviews until clean,
-so the PR only gets a confirming review below.
+Before every push, run `/pre-push` (`.claude/skills/pre-push/`): it replays the CI checks, runs `/simplify` and
+reviews until clean, so the PR only gets a confirming review below.
 1. Check out the PR's branch, then run `/code-review <level> <branch> --max-findings all` at the level `/pre-push`
    used (`medium` or higher). The review agent can't use `gh`, so it must review the checked-out branch.
    Verify each finding, then post the confirmed `important` ones as inline review comments (nits and pre-existing
