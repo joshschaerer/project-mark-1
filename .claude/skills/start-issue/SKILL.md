@@ -15,7 +15,8 @@ python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
 ```
 - `info` prints the issue (body, type, labels, milestone, board fields), its parent story and epic, the current
   branch, whether tracked files have uncommitted changes, and an existing `<type>/<n>-*` branch with its commits and
-  PR (state, checks, unresolved review threads).
+  PR (state, checks, unresolved review threads). `linked_prs` lists every PR that mentions the issue, including merged
+  ones whose branch is gone.
 - `start` checks out the branch (an existing one, or a new one from an up-to-date `main`) and sets the board status
   as in issues.md Lifecycle 2. It refuses a closed issue, uncommitted changes to tracked files, a second branch for
   the same issue, and names that don't follow git.md.
@@ -24,7 +25,8 @@ python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
 1. Run `info <n>` and read the issue: acceptance criteria ("Done when" or "Acceptance criteria"), notes and parents.
    Read the parent story too, since its criteria often constrain the task.
 2. Stop and tell the user if:
-   - the issue is closed, or a PR for it is merged;
+   - the issue is closed, or `linked_prs` has a merged PR and the issue doesn't say what is left to do (it may only
+     be missing its `Closes`);
    - it has the `needs-design` label, or the acceptance criteria are missing or unclear (issues.md: only Ready
      issues have clear criteria);
    - the work needs the user or the editor (`discipline:art`, `discipline:audio`, most `discipline:design`). Say what

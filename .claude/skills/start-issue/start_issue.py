@@ -103,6 +103,20 @@ def existing_branch(number: int) -> tuple[str, str, bool]:
     return name, name if name in refs else f"origin/{name}", remote
 
 
+def linked_prs(number: int) -> list[dict]:
+    """PRs of this repo that mention the issue, from its timeline. Merged ones mean earlier work on it."""
+    prs = {}
+    for page in api(f"repos/{REPO}/issues/{number}/timeline?per_page=100", "--paginate", "--slurp"):
+        for event in page:
+            source = (event.get("source") or {}).get("issue") or {}
+            if event.get("event") == "cross-referenced" and "pull_request" in source \
+                    and source.get("repository", {}).get("full_name") == REPO:
+                merged = bool(source["pull_request"].get("merged_at"))
+                prs[source["number"]] = {"number": source["number"], "title": source["title"],
+                                         "state": "merged" if merged else source["state"]}
+    return list(prs.values())
+
+
 def pr_for(branch: str) -> dict | None:
     prs = json.loads(run("gh", "pr", "list", "-R", REPO, "--head", branch, "--state", "all", "--json",
                          "number,state,url,title,statusCheckRollup") or "[]")
@@ -141,6 +155,7 @@ def info(number: int) -> None:
         "existing_branch": branch,
         "commits_ahead_of_main": run("git", "log", "--oneline", f"origin/main..{ref}").splitlines() if ref else [],
         "pr": pr_for(branch) if branch else None,
+        "linked_prs": linked_prs(number),
         "body": issue.get("body") or "",
     }
     print(json.dumps(out, indent=2))
@@ -165,6 +180,9 @@ def start(number: int, branch: str, dry_run: bool) -> None:
         if remote:
             steps.append((f"update {branch} from origin", ["git", "merge", "--ff-only", f"origin/{branch}"], None))
     else:
+        if run("git", "branch", "--list", branch):
+            sys.exit(f"FAIL branch: a local {branch} is left from a merged or deleted PR. Delete it "
+                     f"(git branch -D {branch}) or pick another topic.")
         steps += [("switch to main", ["git", "switch", "main"], None),
                   ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
                   (f"create {branch}", ["git", "switch", "-c", branch], None)]
