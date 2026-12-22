@@ -73,9 +73,18 @@ jobs:
             if (pr.assignees.length === 0)
               errors.push('Missing an assignee.');
 
+            // keep in sync with check_body in .claude/skills/pre-push/check.py
             const clean = body.replace(/<!--[\s\S]*?-->/g, '');
-            const after = clean.split(/^## References\s*$/m)[1];
-            const refs = after === undefined ? undefined : after.split(/^## /m)[0];
+            const section = h => {
+              const after = clean.split(new RegExp(`^## ${h}\\s*$`, 'm'))[1];
+              return after === undefined ? undefined : after.split(/^## /m)[0];
+            };
+            const testing = section('Testing');
+            if (testing === undefined)
+              errors.push('Missing a `## Testing` section.');
+            else if (!/^\s*```|!\[[^\]]*\]\(|<img\s/m.test(testing))
+              errors.push('Testing needs evidence: commands with their output in a ``` block, or screenshots.');
+            const refs = section('References');
             if (refs === undefined)
               errors.push('Missing a `## References` section.');
             else if (!/^(Closes|Part of|Follow-up:?) #\d+\s*$/mi.test(refs) && !/^none\s*$/mi.test(refs))

@@ -42,6 +42,8 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
   `Closes #n` (closes on merge, one line per issue), `Part of #n` (links the story or epic without closing it),
   `Follow-up: #n` (new work found along the way).
   A housekeeping PR without an issue writes `none` there.
+  Its Testing section shows evidence: commands with their output in a ``` block, or screenshots (checked by CI).
+- Open PRs with `/open-pr`, which copies the metadata below from the issues.
 - A PR mirrors the issues it closes:
   - Labels: the same `area:*`, `discipline:*` and flag labels. If it closes several issues, use the union.
   - Milestone: the same milestone (`gh pr create --milestone <name>`).

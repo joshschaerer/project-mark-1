@@ -96,15 +96,26 @@ def check_title(title):
     return errors
 
 
-def check_references(body):
+def section(body, heading):
+    """The text of `## heading` up to the next heading, without comments; None if missing."""
     clean = re.sub(r"<!--[\s\S]*?-->", "", body)
-    parts = re.split(r"^## References\s*$", clean, maxsplit=1, flags=re.M)
-    if len(parts) < 2:
-        return ["Missing a `## References` section."]
-    refs = re.split(r"^## ", parts[1], flags=re.M)[0]
-    if re.search(r"^(Closes|Part of|Follow-up:?) #\d+\s*$", refs, re.M | re.I) or re.search(r"^none\s*$", refs, re.M | re.I):
-        return []
-    return ["References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`)."]
+    parts = re.split(rf"^## {heading}\s*$", clean, maxsplit=1, flags=re.M)
+    return re.split(r"^## ", parts[1], flags=re.M)[0] if len(parts) == 2 else None
+
+
+def check_body(body):
+    errors = []
+    testing = section(body, "Testing")
+    if testing is None:
+        errors.append("Missing a `## Testing` section.")
+    elif not re.search(r"^\s*```|!\[[^\]]*\]\(|<img\s", testing, re.M):
+        errors.append("Testing needs evidence: commands with their output in a ``` block, or screenshots.")
+    refs = section(body, "References")
+    if refs is None:
+        errors.append("Missing a `## References` section.")
+    elif not (re.search(r"^(Closes|Part of|Follow-up:?) #\d+\s*$", refs, re.M | re.I) or re.search(r"^none\s*$", refs, re.M | re.I)):
+        errors.append("References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`).")
+    return errors
 
 
 def check_metadata(branch, pr, body):
@@ -112,9 +123,9 @@ def check_metadata(branch, pr, body):
     if not re.fullmatch(rf"({'|'.join(TYPES)})/(\d+-)?[a-z0-9]+(-[a-z0-9]+)*", branch):
         errors.append(f"Branch `{branch}` must be named `<type>/<issue#>-<topic>` (issue number optional for housekeeping).")
     if body is None:
-        errors.append("No PR yet: pass --body-file <file> to check the References section.")
+        errors.append("No PR yet: pass --body-file <file> to check the Testing and References sections.")
     else:
-        errors += check_references(body)
+        errors += check_body(body)
     if pr is None:
         return errors, "labels, milestone and assignee are checked once the PR exists"
     labels = [label["name"] for label in pr["labels"]]

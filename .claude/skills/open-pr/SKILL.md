@@ -17,9 +17,10 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
 - `info` prints the issues, the labels and milestone the PR gets, the References lines (`Closes #n`, `Part of` the
   closest parent), the commits ahead of main, the branch's state on origin, the open PR if any, and the PR template.
 - `create` checks everything before it changes anything: open issues with one milestone and `area:*`/`discipline:*`
-  labels, the References lines, evidence in Testing (a ``` block or a screenshot), the branch not behind origin, and
-  the pre-push checks (`pre-push/check.py`). Then it pushes, creates the PR (or updates the open one, removing
-  labels the issues don't have), and moves the PR and its issues to In review.
+  labels, the References lines, the branch not behind origin, and the pre-push checks (`pre-push/check.py`, which
+  also requires evidence in Testing: a ``` block or a screenshot, as CI does). Then it pushes, creates the PR on
+  the board (or updates the open one, removing labels the issues don't have), and moves the PR and its issues to
+  In review.
 - Housekeeping PRs without an issue are opened by hand as git.md describes.
 
 ## Steps
