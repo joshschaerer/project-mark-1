@@ -35,12 +35,14 @@ Review until the code is clean, so the public review in git.md only confirms it.
    short code comment at that spot explaining the decision.
 4. Fix all confirmed findings of the round together. Before committing, check the fix itself: rerun the tests or
    commands that cover it, and ask whether it adds complexity that the next round will review. Prefer the simpler fix.
-   Commit (one-line messages, see git.md) and rerun step 1.
-5. Start the next round. Keep going on your own while rounds find fewer or smaller confirmed findings.
+   Commit the fixes and any comments from step 3 (one-line messages, see git.md), rerun the checks, and start the
+   next round. A round that changed anything is never the last one: the pushed head must be the reviewed one.
 
-**Clean:** a round with no confirmed findings at that level; dismissed ones are fine. (With the default flags the
-review only reports `important` findings, the same as the public review.)
-Stop and ask the user, with a recommendation, only when:
+**Clean:** a round with no confirmed `important` findings that also changed nothing. Only `important` findings
+(bugs the change adds) block; some models also report `nit` and `pre_existing` findings, which you may fix if they
+are trivial (that round then isn't the last) or leave, noting them in the tally.
+Keep going on your own, also when a round finds new, unrelated findings. Stop and ask the user, with a
+recommendation, only when:
 - a finding needs a design or scope decision;
 - the loop doesn't converge: the same findings come back, or fixes keep causing new ones (the approach may be wrong);
 - 8 rounds have passed (emergency brake).

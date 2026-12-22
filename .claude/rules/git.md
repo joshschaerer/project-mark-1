@@ -62,7 +62,8 @@ Before every push, run `/pre-push` (`.claude/skills/pre-push/`): it replays the 
 so the PR only gets a confirming review below.
 1. Check out the PR's branch, then run `/code-review <level> <branch> --max-findings all` at the level `/pre-push`
    used (`medium` or higher). The review agent can't use `gh`, so it must review the checked-out branch.
-   Verify each finding, then post the confirmed ones as inline review comments:
+   Verify each finding, then post the confirmed `important` ones as inline review comments (nits and pre-existing
+   findings only if worth fixing):
    `gh api repos/joshschaerer/project-mark-1/pulls/<n>/reviews` with `commit_id`, `comments` and `event=COMMENT`
    (without `event` the review stays pending and invisible).
 2. Address every finding: fix it, or explain in its thread why it doesn't apply. Then reply in the thread
