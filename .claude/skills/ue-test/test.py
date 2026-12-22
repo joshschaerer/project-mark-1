@@ -3,7 +3,7 @@
 
 Usage: python3 .claude/skills/ue-test/test.py [filter ...] [--no-build] [--timeout 1800]
 
-Filters are test path prefixes, e.g. `Project.Player`; several are combined. The report and the full log go to
+Filters are test path prefixes, e.g. `Mark_1.Player`; several are combined. The report and the full log go to
 Saved/Automation/ue-test/. Exit code: 0 all passed, 1 a test failed, 2 nothing ran (no match, build or run error).
 """
 import argparse
@@ -68,50 +68,55 @@ def source_index() -> list[tuple[Path, list[str]]]:
     return [(p, p.read_text(errors="replace").splitlines()) for p in files]
 
 
-# Where one test ends: the next test (or CQTest class) definition.
-TEST_DEF = re.compile(r"IMPLEMENT_\w*AUTOMATION_TEST|TEST_METHOD\(|TEST_CLASS\w*\(")
+IMPLEMENT = re.compile(r"IMPLEMENT_\w*AUTOMATION_TEST\(\s*(\w+)")
+TEST_DEF = re.compile(r"IMPLEMENT_\w*AUTOMATION_TEST|::RunTest\b|TEST_METHOD\(|TEST_CLASS\w*\(")
 CLASS_DEF = re.compile(r"TEST_CLASS\w*\(")
 
 
 def next_def(lines: list[str], start: int, pattern: re.Pattern) -> int:
+    """Index of the next line after start that matches pattern: where the current test or class ends."""
     return next((i for i in range(start + 1, len(lines)) if pattern.search(lines[i])), len(lines))
 
 
-def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
-    """Best-effort file:line for a failure: the assertion if its description is found, else the test definition.
+def assertion_line(lines: list[str], start: int, message: str) -> int:
+    """The line in this test (start up to the next test) quoting a description from the message, else start."""
+    end = next_def(lines, start, TEST_DEF)
+    for desc in re.findall(r"'([^']+)'", message):
+        hit = next((i for i in range(start, end) if f'"{desc}"' in lines[i]), None)
+        if hit is not None:
+            return hit
+    return start
 
-    macOS reports no file and line for automation events without debug symbol files, so the source is searched for
-    the test path literal (IMPLEMENT_*_AUTOMATION_TEST, or the CQTest TEST_CLASS prefix plus TEST_METHOD name).
+
+def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
+    """Best-effort file:line for a failure: the assertion if its description is found, else the test itself.
+
+    macOS reports no file and line for automation events without debug symbol files, so the source is searched:
+    - IMPLEMENT_*_AUTOMATION_TEST(FClass, "<path>", ...): the FClass::RunTest body, or the macro line.
+    - CQTest TEST_CLASS(Class, "<dir>") with TEST_METHOD(Method): the path is <dir>.<Class>.<Method>.
     """
+    for file, lines in index:
+        for i, line in enumerate(lines):
+            m = IMPLEMENT.search(line)
+            if m and f'"{path}"' in line:
+                body = next((j for j, l in enumerate(lines) if f"{m.group(1)}::RunTest" in l), i)
+                return f"{file.relative_to(ROOT)}:{assertion_line(lines, body, message) + 1}"
     parts = path.split(".")
-    method = re.compile(r"TEST_METHOD\(\s*" + re.escape(parts[-1]) + r"\s*\)")
-    for cut in range(len(parts), 0, -1):
-        literal = '"' + ".".join(parts[:cut]) + '"'
-        fallback = ""
-        for file, lines in index:
-            start = next((i for i, l in enumerate(lines) if literal in l), None)
-            if start is None:
+    if len(parts) < 3:
+        return ""
+    folder, cls, method = ".".join(parts[:-2]), parts[-2], parts[-1]
+    class_re = re.compile(r"TEST_CLASS\w*\(\s*" + re.escape(cls) + r'\s*,\s*"' + re.escape(folder) + '"')
+    method_re = re.compile(r"TEST_METHOD\(\s*" + re.escape(method) + r"\s*\)")
+    fallback = ""
+    for file, lines in index:
+        for i, line in enumerate(lines):
+            if not class_re.search(line):
                 continue
-            rel = file.relative_to(ROOT)
-            if cut < len(parts):  # CQTest: the class path, with the method declared below it, in that class
-                class_end = next_def(lines, start, CLASS_DEF)
-                at = next((i for i in range(start, class_end) if method.search(lines[i])), None)
-                if at is None:  # another class with the same path; keep looking
-                    if cut > 1:  # a bare "Project" literal alone says nothing
-                        fallback = fallback or f"{rel}:{start + 1}"
-                    continue
-                start = at
-            elif cut == 1:
-                continue
-            for desc in re.findall(r"'([^']+)'", message):
-                needle = f'"{desc}"'
-                hit = next((i for i in range(start, next_def(lines, start, TEST_DEF)) if needle in lines[i]), None)
-                if hit is not None:
-                    return f"{rel}:{hit + 1}"
-            return f"{rel}:{start + 1}"
-        if fallback:
-            return fallback
-    return ""
+            at = next((j for j in range(i, next_def(lines, i, CLASS_DEF)) if method_re.search(lines[j])), None)
+            if at is not None:
+                return f"{file.relative_to(ROOT)}:{assertion_line(lines, at, message) + 1}"
+            fallback = fallback or f"{file.relative_to(ROOT)}:{i + 1}"
+    return fallback
 
 
 def kill_group(proc: subprocess.Popen) -> None:
@@ -123,7 +128,7 @@ def kill_group(proc: subprocess.Popen) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("filters", nargs="*", default=["Project"], help="test path prefixes (default: Project)")
+    ap.add_argument("filters", nargs="*", default=["Mark_1"], help="test path prefixes (default: Mark_1)")
     ap.add_argument("--no-build", action="store_true", help="skip /ue-build before testing")
     ap.add_argument("--timeout", type=int, default=1800, help="stop the run after this many seconds (default 1800)")
     args = ap.parse_args()
@@ -159,6 +164,9 @@ def main() -> int:
     started = time.monotonic()
     timed_out = threading.Event()
     no_match = False
+    tests_started: list[str] = []
+    completed: set[str] = set()
+    progress = re.compile(r"Test (Started|Completed)\..*Path=\{(.+?)\}")
     with log_file.open("w") as log:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT,
                                 encoding="utf-8", errors="replace", start_new_session=True)
@@ -173,6 +181,9 @@ def main() -> int:
         try:
             for line in proc.stdout:
                 log.write(line)
+                p = progress.search(line)
+                if p:
+                    (tests_started.append if p.group(1) == "Started" else completed.add)(p.group(2))
                 if "No automation tests matched" in line:
                     no_match = True
                     kill_group(proc)  # nothing will run; don't wait for the editor to quit
@@ -193,7 +204,12 @@ def main() -> int:
     try:
         report = json.loads((report_dir / "index.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        print(f"FAIL tests: no report was written (the run crashed or never started tests). Log: {log_rel}")
+        crashed = [t for t in tests_started if t not in completed]
+        if crashed:  # the run died inside a test, so it is a test failure, not a setup problem
+            print(f"CRASHED  {crashed[-1]}\n\nFAIL tests: the run crashed during {crashed[-1]} "
+                  f"({len(completed)} tests finished before). See the end of the log: {log_rel}")
+            return 1
+        print(f"FAIL tests: no report was written and no test started. Log: {log_rel}")
         return 2
 
     index = source_index()
