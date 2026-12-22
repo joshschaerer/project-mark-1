@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
-"""Deterministic parts of /start-issue: read an issue's context, and start or resume work on it.
-
-Usage:
+"""Usage:
   python3 .claude/skills/start-issue/start_issue.py info <n>
   python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
-
-`info` prints the issue, its parents, its board fields and any existing branch or PR for it.
-`start` checks out the issue's branch (creating it from an up-to-date main if needed) and sets the issue, and its
-parent story and epic if they haven't started, to In progress on the board.
 """
 from __future__ import annotations
 
@@ -23,11 +17,22 @@ ROOT = Path(__file__).resolve().parents[3]
 REPO = "joshschaerer/project-mark-1"
 PROJECT = "users/joshschaerer/projectsV2/1"  # the board "Project Mark 1" (issues.md)
 NOT_STARTED = ("Backlog", "Ready")
-TYPES = ("feat", "fix", "refactor", "content", "tune", "test", "docs", "chore")  # git.md Types
+WORKFLOW = (ROOT / ".github/workflows/pr-checks.yml").read_text()
 
 
-def run(*cmd: str, check: bool = True) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+def workflow_list(key: str) -> list[str]:
+    """Read a `key: |` block of single words from pr-checks.yml, as pre-push/check.py does."""
+    match = re.search(rf"^\s*{key}: \|\n((?:\s+[a-z]+\n)+)", WORKFLOW, re.M)
+    if not match:
+        sys.exit(f"FAIL could not read `{key}` from pr-checks.yml")
+    return match.group(1).split()
+
+
+TYPES = workflow_list("types")
+
+
+def run(*cmd: str, check: bool = True, input: str | None = None) -> str:
+    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, input=input)
     if check and proc.returncode != 0:
         sys.exit(f"FAIL {' '.join(cmd[:3])}: {(proc.stderr or proc.stdout).strip()}")
     return proc.stdout.strip()
@@ -36,6 +41,10 @@ def run(*cmd: str, check: bool = True) -> str:
 def api(path: str, *args: str, check: bool = True):
     out = run("gh", "api", path, *args, check=check)
     return json.loads(out) if out else None
+
+
+def uncommitted_changes() -> bool:
+    return bool(run("git", "status", "--porcelain", "--untracked-files=no"))
 
 
 def board_fields() -> list[dict]:
@@ -68,13 +77,16 @@ def parents(number: int) -> list[dict]:
         number = parent["number"]
 
 
-def existing_branch(number: int) -> str:
-    """A local or remote branch named <type>/<number>-<topic>, or ''."""
+def existing_branch(number: int) -> tuple[str, str, bool]:
+    """The issue's branch <type>/<number>-<topic> after a fetch: (name, ref to read it from, on origin), or ''."""
     run("git", "fetch", "--quiet", "--prune", "origin")
-    names = run("git", "branch", "--all", "--format=%(refname:short)").splitlines()
-    pattern = re.compile(rf"^(?:origin/)?([a-z]+/{number}-[\w.-]+)$")
-    found = sorted({m.group(1) for n in names for m in [pattern.match(n)] if m})
-    return found[0] if found else ""
+    refs = run("git", "branch", "--all", "--format=%(refname:short)").splitlines()
+    names = sorted({m.group(1) for r in refs for m in [re.match(rf"^(?:origin/)?([a-z]+/{number}-[\w.-]+)$", r)] if m})
+    if not names:
+        return "", "", False
+    name = names[0]
+    remote = f"origin/{name}" in refs
+    return name, name if name in refs else f"origin/{name}", remote
 
 
 def pr_for(branch: str) -> dict | None:
@@ -83,9 +95,10 @@ def pr_for(branch: str) -> dict | None:
     if not prs:
         return None
     pr = prs[0]
-    query = ("query($n:Int!){repository(owner:\"joshschaerer\",name:\"project-mark-1\"){pullRequest(number:$n)"
+    owner, name = REPO.split("/")
+    query = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n)"
              "{reviewThreads(first:100){nodes{isResolved}}}}}")
-    threads = api("graphql", "-f", f"query={query}", "-F", f"n={pr['number']}")
+    threads = api("graphql", "-f", f"query={query}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={pr['number']}")
     nodes = threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
     pr["unresolved_threads"] = sum(1 for t in nodes if not t["isResolved"])
     pr["checks"] = {c.get("name") or c.get("context"): c.get("conclusion") or c.get("state")
@@ -93,13 +106,12 @@ def pr_for(branch: str) -> dict | None:
     return pr
 
 
-def info(number: int) -> int:
+def info(number: int) -> None:
     issue = api(f"repos/{REPO}/issues/{number}")
     if "pull_request" in issue:
         sys.exit(f"FAIL #{number} is a pull request, not an issue.")
     items = board_items(board_fields())
-    chain = parents(number)
-    branch = existing_branch(number)
+    branch, ref, _ = existing_branch(number)
     out = {
         "number": number,
         "title": issue["title"],
@@ -109,83 +121,72 @@ def info(number: int) -> int:
         "milestone": (issue.get("milestone") or {}).get("title"),
         "board": items.get(number, {}).get("fields", {}),
         "parents": [{"number": p["number"], "title": p["title"], "state": p["state"],
-                     "status": items.get(p["number"], {}).get("fields", {}).get("Status")} for p in chain],
+                     "status": items.get(p["number"], {}).get("fields", {}).get("Status")} for p in parents(number)],
         "current_branch": run("git", "branch", "--show-current"),
-        "uncommitted_changes": bool(run("git", "status", "--porcelain", "--untracked-files=no")),
+        "uncommitted_changes": uncommitted_changes(),
         "existing_branch": branch,
+        "commits_ahead_of_main": run("git", "log", "--oneline", f"origin/main..{ref}").splitlines() if ref else [],
         "pr": pr_for(branch) if branch else None,
         "body": issue.get("body") or "",
     }
-    if branch:
-        out["commits_ahead_of_main"] = run("git", "log", "--oneline", f"origin/main..{branch}", check=False).splitlines() \
-            or run("git", "log", "--oneline", f"origin/main..origin/{branch}", check=False).splitlines()
     print(json.dumps(out, indent=2))
-    return 0
 
 
-def start(number: int, branch: str, dry_run: bool) -> int:
-    if not re.fullmatch(rf"({'|'.join(TYPES)})/{number}-[a-z0-9][a-z0-9-]*", branch):
-        sys.exit(f"FAIL branch: '{branch}' is not <type>/{number}-<topic> with a git.md type ({', '.join(TYPES)}).")
-    issue = api(f"repos/{REPO}/issues/{number}")
-    if issue["state"] != "open":
-        sys.exit(f"FAIL #{number} is {issue['state']}.")
-    if run("git", "status", "--porcelain", "--untracked-files=no"):
+def start(number: int, branch: str, dry_run: bool) -> None:
+    if not re.fullmatch(rf"({'|'.join(TYPES)})/{number}-[a-z0-9]+(-[a-z0-9]+)*", branch):
+        sys.exit(f"FAIL branch: '{branch}' is not <type>/{number}-<topic> with a type from pr-checks.yml "
+                 f"({', '.join(TYPES)}).")
+    if api(f"repos/{REPO}/issues/{number}")["state"] != "open":
+        sys.exit(f"FAIL #{number} is closed.")
+    if uncommitted_changes():
         sys.exit("FAIL git: uncommitted changes to tracked files. Commit or stash them first.")
 
-    existing = existing_branch(number)
+    existing, _, remote = existing_branch(number)
     if existing and existing != branch:
         sys.exit(f"FAIL branch: #{number} already has the branch {existing}. Resume it with that name.")
-    local = run("git", "branch", "--list", branch)
-    remote = run("git", "branch", "--remotes", "--list", f"origin/{branch}")
-    steps = []
-    if local:
-        steps.append((f"check out {branch}", ["git", "switch", branch]))
+    # (label, command, stdin); existing_branch() has fetched, so updates merge from origin without a second fetch
+    steps: list[tuple[str, list[str], str | None]] = []
+    if existing:
+        steps.append((f"check out {branch}", ["git", "switch", branch], None))
         if remote:
-            steps.append((f"update {branch} from origin", ["git", "pull", "--ff-only"]))
-    elif remote:
-        steps.append((f"check out {branch} from origin", ["git", "switch", "--track", f"origin/{branch}"]))
+            steps.append((f"update {branch} from origin", ["git", "merge", "--ff-only", f"origin/{branch}"], None))
     else:
-        steps += [("switch to main", ["git", "switch", "main"]),
-                  ("update main", ["git", "pull", "--ff-only"]),
-                  (f"create {branch}", ["git", "switch", "-c", branch])]
+        steps += [("switch to main", ["git", "switch", "main"], None),
+                  ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
+                  (f"create {branch}", ["git", "switch", "-c", branch], None)]
 
+    # issues.md Lifecycle 2: the issue goes In progress, its open parents too if they haven't started
     fields = board_fields()
     items = board_items(fields)
     status = next(f for f in fields if f["name"] == "Status")
-    options = {o["name"]["raw"]: o["id"] for o in status["options"]}
-    targets = [number] + [p["number"] for p in parents(number) if p["state"] == "open"]
-    for n in targets:
+    in_progress = next(o["id"] for o in status["options"] if o["name"]["raw"] == "In progress")
+    for n in [number] + [p["number"] for p in parents(number) if p["state"] == "open"]:
         item = items.get(n)
-        current = item["fields"].get("Status") if item else None
         if item is None:
             print(f"warning: #{n} is not on the board")
-        elif n == number and current != "In progress" or n != number and current in NOT_STARTED:
-            body = json.dumps({"fields": [{"id": status["id"], "value": options["In progress"]}]})
-            steps.append((f"#{n}: {current} -> In progress",
-                          ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-", body]))
-
-    for label, cmd in steps:
-        if dry_run:
-            print(f"would {label}")
             continue
-        if cmd[-1].startswith("{"):  # board update: JSON on stdin
-            proc = subprocess.run(cmd[:-1], input=cmd[-1], capture_output=True, text=True, cwd=ROOT)
-            if proc.returncode != 0:
-                sys.exit(f"FAIL {label}: {proc.stderr.strip()}")
-        else:
-            run(*cmd)
-        print(f"ok   {label}")
-    return 0
+        current = item["fields"].get("Status")
+        if current != "In progress" if n == number else current in NOT_STARTED:
+            body = json.dumps({"fields": [{"id": status["id"], "value": in_progress}]})
+            steps.append((f"#{n}: {current} -> In progress",
+                          ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-"], body))
+
+    for label, cmd, stdin in steps:
+        if not dry_run:
+            run(*cmd, input=stdin)
+        print(f"{'would' if dry_run else 'ok  '} {label}")
 
 
 def main() -> int:
-    args = sys.argv[1:]
-    dry_run = "--dry-run" in args
-    args = [a for a in args if a != "--dry-run"]
-    if len(args) >= 2 and args[0] == "info" and args[1].lstrip("#").isdigit():
-        return info(int(args[1].lstrip("#")))
-    if len(args) == 3 and args[0] == "start" and args[1].lstrip("#").isdigit():
-        return start(int(args[1].lstrip("#")), args[2], dry_run)
+    args = [a for a in sys.argv[1:] if a != "--dry-run"]
+    if len(args) in (2, 3) and args[1].lstrip("#").isdigit():
+        number = int(args[1].lstrip("#"))
+        if args[0] == "info" and len(args) == 2:
+            info(number)
+            return 0
+        if args[0] == "start" and len(args) == 3:
+            start(number, args[2], "--dry-run" in sys.argv)
+            return 0
     sys.exit(__doc__)
 
 

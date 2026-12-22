@@ -7,8 +7,7 @@ disable-model-invocation: true
 
 # Start issue
 
-One session per issue: start each issue in a fresh session with `/start-issue <n>`. The state lives in the issue
-(plan comment), the branch and the PR, so nothing needs to carry over from an earlier session.
+The state of the work lives in the issue (plan comment), the branch and the PR, not in an earlier session.
 
 ```
 python3 .claude/skills/start-issue/start_issue.py info <n>
@@ -17,9 +16,9 @@ python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
 - `info` prints the issue (body, type, labels, milestone, board fields), its parent story and epic, the current
   branch, whether tracked files have uncommitted changes, and an existing `<type>/<n>-*` branch with its commits and
   PR (state, checks, unresolved review threads).
-- `start` checks out the branch: an existing one, or a new one from an up-to-date `main`. It then sets the issue
-  In progress, and its open parents too if they are still in Backlog or Ready. It refuses a closed issue,
-  uncommitted changes to tracked files, a second branch for the same issue, and names that don't follow git.md.
+- `start` checks out the branch (an existing one, or a new one from an up-to-date `main`) and sets the board status
+  as in issues.md Lifecycle 2. It refuses a closed issue, uncommitted changes to tracked files, a second branch for
+  the same issue, and names that don't follow git.md.
 
 ## Steps
 1. Run `info <n>` and read the issue: acceptance criteria ("Done when" or "Acceptance criteria"), notes and parents.
