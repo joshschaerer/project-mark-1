@@ -97,7 +97,10 @@ def sync_manifest(lines: list[str]) -> str:
     manifest = ROOT / "Binaries" / "Mac" / "UnrealEditor.modules"
     if not linked or not manifest.exists():
         return ""
-    data = json.loads(manifest.read_text())
+    try:
+        data = json.loads(manifest.read_text())
+    except (OSError, ValueError):
+        return f"Warning: could not read {manifest.name}; /ue-test may load an old module."
     if data.get("Modules", {}).get("Mark_1") == linked[-1]:
         return ""
     data.setdefault("Modules", {})["Mark_1"] = linked[-1]
@@ -167,7 +170,9 @@ def main() -> int:
     with LOG.open("w") as log:
         steps = ([base[:1] + ["-Clean"] + base[1:]] if args.clean else []) + [base]
         deadline = time.monotonic() + args.timeout  # one budget for the clean and build steps together
-        for cmd in steps:
+        relinked = False
+        while steps:
+            cmd = steps.pop(0)
             lines: list[str] = []  # only the last step's output decides the result
             # Build.sh runs UBT as a child, so it gets its own process group and the whole group is killed.
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT,
@@ -186,6 +191,17 @@ def main() -> int:
                 timer.cancel()
             if code != 0 or timed_out.is_set():
                 break
+            # UBT notices a deleted source file but does not relink, so the old module keeps e.g. a deleted test
+            # alive. Touch each module's main file so the next build relinks.
+            if (not steps and not relinked and any("(source file removed)" in l for l in lines)
+                    and not any(re.search(r"\] Link ", l) for l in lines)):
+                relinked = True
+                for module_dir in (ROOT / "Source").iterdir():
+                    main_file = module_dir / f"{module_dir.name}.cpp"
+                    if main_file.exists():
+                        main_file.touch()
+                print("A source file was removed; relinking.")
+                steps.append(base)
 
     log_rel = LOG.relative_to(ROOT)
     if timed_out.is_set():
