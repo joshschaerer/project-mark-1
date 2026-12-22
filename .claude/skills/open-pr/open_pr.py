@@ -14,6 +14,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep start-issue/ free of __pycache__
@@ -168,7 +169,12 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
     pr = open_pr(branch)
     fields = gh.board_fields()
     issues = gh.board_items(fields)
-    targets = [(f"PR #{pr['number']}", gh.board_items(fields, "PullRequest").get(pr["number"]))]
+    # a new PR shows up in the board's item list a few seconds after `gh pr create --project`
+    for _ in range(6):
+        if (pr_item := gh.board_items(fields, "PullRequest").get(pr["number"])) is not None:
+            break
+        time.sleep(5)
+    targets = [(f"PR #{pr['number']}", pr_item)]
     targets += [(f"#{n}", issues.get(n)) for n in numbers]
     for name, item in targets:
         if item is None:
