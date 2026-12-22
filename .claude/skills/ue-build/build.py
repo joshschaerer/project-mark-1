@@ -21,7 +21,7 @@ UPROJECT = ROOT / "Mark_1.uproject"
 LOG = ROOT / "Saved" / "Logs" / "ue-build.log"
 MAX_ERRORS = 10
 # A numbered module ("libUnrealEditor-Mark_1-0001.dylib") is only linked when UBT builds for a running editor.
-HOT_RELOAD_MODULE = re.compile(r"libUnrealEditor-Mark_1-\d{4}\.dylib")
+HOT_RELOAD_MODULE = re.compile(r"libUnrealEditor-(?P<module>\w+)-\d{4}\.dylib")
 # Executor summaries: "run N action(s)" (UBA) or "Building N actions with M processes" (others).
 ACTIONS = re.compile(r"(?:run|Building) (\d+) action")
 
@@ -86,6 +86,42 @@ def running_editors() -> list[str]:
     return [l for l in out.splitlines() if re.search(r"/UnrealEditor(-Mac-\w+)?\.app/Contents/MacOS/", l)]
 
 
+def sync_manifest() -> str:
+    """Point UnrealEditor.modules at each project module's newest build, if UBT left it on an older one.
+
+    UBT only rewrites the manifest when it runs its WriteMetadata action, and a hot reload build sometimes links a new
+    numbered module without it. The open editor loads the new module anyway, but anything started later from the
+    manifest (UnrealEditor-Cmd for /ue-test) would load the old one. After a successful build the newest
+    libUnrealEditor-<Module>[-NNNN].dylib is the last one UBT linked, so the manifest is pointed there.
+    """
+    manifest = ROOT / "Binaries" / "Mac" / "UnrealEditor.modules"
+    if not manifest.exists():
+        return ""
+    try:
+        data = json.loads(manifest.read_text())
+    except (OSError, ValueError):
+        return f"Warning: could not read {manifest.name}; /ue-test may load an old module."
+    modules = data.setdefault("Modules", {})
+    changed = {}
+    for name in project_modules():
+        own = re.compile(rf"libUnrealEditor-{re.escape(name)}(-\d{{4}})?\.dylib")
+        builds = [p for p in manifest.parent.glob(f"libUnrealEditor-{name}*.dylib") if own.fullmatch(p.name)]
+        if builds:
+            newest = max(builds, key=lambda p: p.stat().st_mtime).name
+            if modules.get(name) != newest:
+                changed[name] = newest
+    if not changed:
+        return ""
+    modules.update(changed)
+    manifest.write_text(json.dumps(data, indent="\t"))
+    return f"Updated {manifest.name} to {', '.join(changed.values())} (UBT left it on an older build)."
+
+
+def project_modules() -> dict[str, Path]:
+    """Module name to folder, for every Source/<Module>/<Module>.Build.cs."""
+    return {d.name: d for d in (ROOT / "Source").iterdir() if (d / f"{d.name}.Build.cs").exists()}
+
+
 def kill_group(proc: subprocess.Popen) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -148,7 +184,9 @@ def main() -> int:
     with LOG.open("w") as log:
         steps = ([base[:1] + ["-Clean"] + base[1:]] if args.clean else []) + [base]
         deadline = time.monotonic() + args.timeout  # one budget for the clean and build steps together
-        for cmd in steps:
+        relinked = False
+        while steps:
+            cmd = steps.pop(0)
             lines: list[str] = []  # only the last step's output decides the result
             # Build.sh runs UBT as a child, so it gets its own process group and the whole group is killed.
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT,
@@ -167,6 +205,22 @@ def main() -> int:
                 timer.cancel()
             if code != 0 or timed_out.is_set():
                 break
+            # UBT notices a deleted source file but does not relink, so the old module keeps e.g. a deleted test
+            # alive. Touch each module's main file so the next build relinks.
+            if (not steps and not relinked and any(re.search(r"\(source (file|directory) removed\)", l) for l in lines)
+                    and not any(re.search(r"\] Link ", l) for l in lines)):
+                relinked = True
+                touched = [f for name, folder in project_modules().items()
+                           for f in [next(folder.rglob(f"{name}.cpp"), None) or next(folder.rglob("*.cpp"), None)] if f]
+                for f in touched:
+                    f.touch()
+                if touched:
+                    print("A source file was removed; relinking.")
+                    steps.append(base)
+                else:
+                    print("Warning: a source file was removed, but no .cpp was found to force a relink.")
+            elif relinked and not steps and not any("] Link " in l for l in lines):
+                print("Warning: the relink did not link; the module may still contain the removed file's code.")
 
     log_rel = LOG.relative_to(ROOT)
     if timed_out.is_set():
@@ -185,7 +239,11 @@ def main() -> int:
         n = m.group(1) if m else ""
         detail = f"{n} action{'' if n == '1' else 's'}" if n else "built"
         print(f"PASS build ({detail})" if built else "PASS build (up to date)")
-        if any(HOT_RELOAD_MODULE.search(l) for l in lines):
+        # Only the Development editor uses UnrealEditor.modules; other targets and configs have their own files.
+        note = sync_manifest() if (args.target, args.config) == ("Mark_1Editor", "Development") else ""
+        if note:
+            print(note)
+        if any("] Link " in l and HOT_RELOAD_MODULE.search(l) for l in lines):
             print("The editor hot reloads the new module (LogHotReload in its log). After changes to "
                   "UCLASS/USTRUCT/UPROPERTY/UFUNCTION declarations or constructors, restart the editor before "
                   "trusting the result.")

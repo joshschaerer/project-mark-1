@@ -23,6 +23,8 @@ Live Coding is Windows-only, so on macOS the Live Coding toolset never becomes r
   (`libUnrealEditor-Mark_1-0001.dylib`) that the editor loads by itself; the script then prints the restart hint.
   Confirm with the `LogHotReload` lines in the editor log (`Engine.LogSubsystem` `GetLogEntries`, pattern `LogHotReload|HotReload took`).
   The numbered modules pile up in `Binaries/` (ignored) until the next editor start.
+  UBT sometimes leaves `Binaries/Mac/UnrealEditor.modules` naming the previous module; the script then points it at
+  the new one, so `/ue-test` (which loads modules from that file) tests the current code.
   Hot reload is fine for function bodies. After changes to reflected declarations (`UCLASS`, `USTRUCT`, `UPROPERTY`,
   `UFUNCTION`) or constructors, tell the user to restart the editor; never close it yourself.
 - `--clean` deletes the target's intermediates and binaries first, and refuses to run while any Unreal editor is
