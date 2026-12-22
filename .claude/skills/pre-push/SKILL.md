@@ -30,7 +30,7 @@ Review until the code is clean, so the public review in git.md only confirms it.
    The review agent can't use `gh`, so it reviews the checkout.
 2. Verify every finding against the code. Dismiss false positives with a reason. Also dismiss findings about code or
    structures that don't exist yet (a module, layout or caller nobody has written); if the concern is real for later,
-   create a follow-up issue instead.
+   note it as a proposed follow-up issue (created only after asking, see "3. Push").
 3. If a dismissed finding is likely to come back (the next review agent starts fresh and can't see the reason), add a
    short code comment at that spot explaining the decision.
 4. Fix all confirmed findings of the round together. Before committing, check the fix itself: rerun the tests or
@@ -38,7 +38,8 @@ Review until the code is clean, so the public review in git.md only confirms it.
    Commit (one-line messages, see git.md) and rerun step 1.
 5. Start the next round. Keep going on your own while rounds find fewer or smaller confirmed findings.
 
-**Clean:** a round with no confirmed `important` findings at that level (dismissed ones are fine).
+**Clean:** a round with no confirmed findings at that level; dismissed ones are fine. (With the default flags the
+review only reports `important` findings, the same as the public review.)
 Stop and ask the user, with a recommendation, only when:
 - a finding needs a design or scope decision;
 - the loop doesn't converge: the same findings come back, or fixes keep causing new ones (the approach may be wrong);
@@ -48,9 +49,11 @@ Post nothing to the PR during this loop. Keep a tally: rounds, findings fixed, f
 
 ## 3. Push
 Push only once the checks pass and the last review round was clean. Ask first, as git.md requires, and say whether the
-branch is ready: "review clean, ready to push", or what is still open and why. Then run the public review from
+branch is ready: "review clean, ready to push", or what is still open and why. Include any proposed follow-up
+issues and out-of-scope fixes, and create them only once the user agrees. Then run the public review from
 git.md "Code review" at the same level. Its summary comment starts with the tally, e.g.
 `Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
 
-One topic per PR: if the review turns up fixes in another tool or area, put them on their own branch and PR, unless
-the change can't work without them.
+One topic per PR: if the review turns up a fix in another tool or area, don't make it during the loop, unless this
+change can't work without it. Stay on the reviewed branch, note the fix, and propose a separate branch and PR with
+the push question (git.md: ask before creating PRs).
