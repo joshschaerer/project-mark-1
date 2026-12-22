@@ -207,7 +207,7 @@ def main() -> int:
                 break
             # UBT notices a deleted source file but does not relink, so the old module keeps e.g. a deleted test
             # alive. Touch each module's main file so the next build relinks.
-            if (not steps and not relinked and any("(source file removed)" in l for l in lines)
+            if (not steps and not relinked and any(re.search(r"\(source (file|directory) removed\)", l) for l in lines)
                     and not any(re.search(r"\] Link ", l) for l in lines)):
                 relinked = True
                 touched = [f for name, folder in project_modules().items()
