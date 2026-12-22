@@ -68,6 +68,15 @@ def source_index() -> list[tuple[Path, list[str]]]:
     return [(p, p.read_text(errors="replace").splitlines()) for p in files]
 
 
+# Where one test ends: the next test (or CQTest class) definition.
+TEST_DEF = re.compile(r"IMPLEMENT_\w*AUTOMATION_TEST|TEST_METHOD\(|TEST_CLASS\w*\(")
+CLASS_DEF = re.compile(r"TEST_CLASS\w*\(")
+
+
+def next_def(lines: list[str], start: int, pattern: re.Pattern) -> int:
+    return next((i for i in range(start + 1, len(lines)) if pattern.search(lines[i])), len(lines))
+
+
 def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
     """Best-effort file:line for a failure: the assertion if its description is found, else the test definition.
 
@@ -76,7 +85,7 @@ def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
     """
     parts = path.split(".")
     method = re.compile(r"TEST_METHOD\(\s*" + re.escape(parts[-1]) + r"\s*\)")
-    for cut in range(len(parts), 1, -1):
+    for cut in range(len(parts), 0, -1):
         literal = '"' + ".".join(parts[:cut]) + '"'
         fallback = ""
         for file, lines in index:
@@ -84,15 +93,19 @@ def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
             if start is None:
                 continue
             rel = file.relative_to(ROOT)
-            if cut < len(parts):  # CQTest: the class path, with the method declared below it
-                at = next((i for i in range(start, len(lines)) if method.search(lines[i])), None)
+            if cut < len(parts):  # CQTest: the class path, with the method declared below it, in that class
+                class_end = next_def(lines, start, CLASS_DEF)
+                at = next((i for i in range(start, class_end) if method.search(lines[i])), None)
                 if at is None:  # another class with the same path; keep looking
-                    fallback = fallback or f"{rel}:{start + 1}"
+                    if cut > 1:  # a bare "Project" literal alone says nothing
+                        fallback = fallback or f"{rel}:{start + 1}"
                     continue
                 start = at
+            elif cut == 1:
+                continue
             for desc in re.findall(r"'([^']+)'", message):
                 needle = f'"{desc}"'
-                hit = next((i for i in range(start, len(lines)) if needle in lines[i]), None)
+                hit = next((i for i in range(start, next_def(lines, start, TEST_DEF)) if needle in lines[i]), None)
                 if hit is not None:
                     return f"{rel}:{hit + 1}"
             return f"{rel}:{start + 1}"
@@ -160,7 +173,9 @@ def main() -> int:
         try:
             for line in proc.stdout:
                 log.write(line)
-                no_match = no_match or "No automation tests matched" in line
+                if "No automation tests matched" in line:
+                    no_match = True
+                    kill_group(proc)  # nothing will run; don't wait for the editor to quit
             proc.wait()
         except KeyboardInterrupt:
             kill_group(proc)
@@ -169,11 +184,11 @@ def main() -> int:
             timer.cancel()
 
     log_rel = log_file.relative_to(ROOT)
-    if timed_out.is_set():
-        print(f"FAIL tests: stopped after {args.timeout}s. Log: {log_rel}")
-        return 2
     if no_match:
         print(f"FAIL tests: no automation tests matched '{test_filter}'. Log: {log_rel}")
+        return 2
+    if timed_out.is_set():
+        print(f"FAIL tests: stopped after {args.timeout}s. Log: {log_rel}")
         return 2
     try:
         report = json.loads((report_dir / "index.json").read_text(encoding="utf-8-sig"))
