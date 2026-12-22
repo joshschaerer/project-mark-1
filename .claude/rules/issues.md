@@ -49,6 +49,7 @@ Labels only carry what has no built-in field. Never create labels for type, stat
 2. Starting work: set **In progress**, and the parent story and epic too if they are in Backlog, Ready or (reopened)
    Done. Create the branch `<type>/<issue#>-<topic>` (e.g. `feat/12-player-dash`). `/start-issue <n>` does both.
 3. When the PR is opened, it goes on the board as **In review** and its linked issues move to **In review**.
+   `/open-pr` does both (the board's "Pull request linked to issue" workflow may move the issues first).
    When it merges, both move to **Done**.
 4. When the last task of a story closes, close the story. When the last story of an epic closes, close the epic.
 5. Work discovered along the way becomes a new issue under the same parent, referenced as `Follow-up: #n` in the PR.

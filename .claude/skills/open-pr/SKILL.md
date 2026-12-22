@@ -38,5 +38,5 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
 5. Run the public review from git.md "Code review" on the new PR, starting the summary comment with the pre-push
    tally.
 
-After a later push (fixes from review), run `create` again with the updated description: it pushes and keeps the
-metadata in sync. Then review again (git.md).
+Later pushes (fixes from review) go through this skill too: run `/pre-push`, update the description, ask, then run
+`create` again. It pushes and keeps the metadata in sync. Then review again (git.md).
