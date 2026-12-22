@@ -25,6 +25,12 @@ MANIFEST = ROOT / "Binaries" / "Mac" / "UnrealEditor.modules"
 MAX_EVENTS = 5  # per failing test
 
 
+def fail_setup(msg: str) -> None:
+    """Exit 2 (nothing ran), never 1, which means a test failed."""
+    print(msg)
+    sys.exit(2)
+
+
 def engine_dir() -> Path:
     if os.environ.get("UE_ENGINE_DIR"):
         return Path(os.environ["UE_ENGINE_DIR"]).expanduser()
@@ -33,7 +39,7 @@ def engine_dir() -> Path:
     except (OSError, ValueError, KeyError):
         version = ""
     if not re.fullmatch(r"\d+\.\d+", version):
-        sys.exit(f"FAIL engine: EngineAssociation '{version}' is not a launcher version. "
+        fail_setup(f"FAIL engine: EngineAssociation '{version}' is not a launcher version. "
                  "Set UE_ENGINE_DIR to the engine's Engine folder.")
     return Path(f"/Users/Shared/Epic Games/UE_{version}/Engine")
 
@@ -48,7 +54,9 @@ def stale_module() -> str:
         loaded = json.loads(MANIFEST.read_text())["Modules"]["Mark_1"]
     except (OSError, ValueError, KeyError):
         return ""
-    modules = sorted(MANIFEST.parent.glob("libUnrealEditor-Mark_1*.dylib"), key=lambda p: p.stat().st_mtime)
+    own = re.compile(r"libUnrealEditor-Mark_1(-\d{4})?\.dylib")  # not other modules such as Mark_1Tests
+    modules = sorted((p for p in MANIFEST.parent.glob("libUnrealEditor-Mark_1*.dylib") if own.fullmatch(p.name)),
+                     key=lambda p: p.stat().st_mtime)
     if modules and modules[-1].name != loaded:
         return f"{MANIFEST.name} loads {loaded}, but {modules[-1].name} is newer"
     return ""
@@ -101,7 +109,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if not args.no_build:
-        build = subprocess.run([sys.executable, str(BUILD)], capture_output=True, text=True)
+        build = subprocess.run([sys.executable, str(BUILD)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if build.returncode != 0:
             print(build.stdout.rstrip())
             print("FAIL tests: the build failed, nothing ran.")
@@ -113,7 +121,7 @@ def main() -> int:
 
     editor_cmd = engine_dir() / "Binaries" / "Mac" / "UnrealEditor-Cmd"
     if not editor_cmd.exists():
-        sys.exit(f"FAIL engine: {editor_cmd} not found. Set UE_ENGINE_DIR to the engine's Engine folder.")
+        fail_setup(f"FAIL engine: {editor_cmd} not found. Set UE_ENGINE_DIR to the engine's Engine folder.")
     report_dir = OUT / "report"
     log_file = OUT / "ue-test.log"
     if report_dir.exists():
@@ -167,10 +175,13 @@ def main() -> int:
 
     index = source_index()
     tests = sorted(report.get("tests", []), key=lambda t: t["fullTestPath"])
-    failed = [t for t in tests if t["state"] not in ("Success",)]
+    # States: Success, Fail, InProcess (crashed mid-test), NotRun and Skipped (neither passed nor failed).
+    failed = [t for t in tests if t["state"] in ("Fail", "InProcess")]
+    skipped = [t for t in tests if t not in failed and t["state"] != "Success"]
     for t in tests:
         warn = f" ({t['warnings']} warnings)" if t.get("warnings") else ""
-        print(f"{'PASS' if t['state'] == 'Success' else t['state'].upper():8} {t['fullTestPath']}{warn}")
+        label = {"Success": "PASS", "Fail": "FAIL", "InProcess": "CRASHED"}.get(t["state"], "SKIPPED")
+        print(f"{label:8} {t['fullTestPath']}{warn}")
     for t in failed:
         print(f"\n{t['fullTestPath']}:")
         errors = [e for e in t.get("entries", []) if e["event"]["type"] == "Error"]
@@ -184,10 +195,11 @@ def main() -> int:
         if not errors:
             print(f"  state {t['state']}, no error entries (see the log)")
 
-    passed = len(tests) - len(failed)
-    print(f"\n{'PASS' if not failed and tests else 'FAIL'} tests: {passed} passed, {len(failed)} failed "
+    passed = len(tests) - len(failed) - len(skipped)
+    skip_note = f", {len(skipped)} skipped" if skipped else ""
+    print(f"\n{'PASS' if not failed and passed else 'FAIL'} tests: {passed} passed, {len(failed)} failed{skip_note} "
           f"({time.monotonic() - started:.0f}s). Report: {(report_dir / 'index.html').relative_to(ROOT)}  Log: {log_rel}")
-    if not tests:
+    if not passed and not failed:
         return 2
     return 1 if failed else 0
 
