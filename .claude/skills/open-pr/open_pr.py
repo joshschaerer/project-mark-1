@@ -20,92 +20,76 @@ sys.dont_write_bytecode = True  # keep start-issue/ free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "start-issue"))
 import start_issue as gh  # noqa: E402  (GitHub, board and branch helpers)
 
-ROOT = gh.ROOT
-REPO = gh.REPO
-PROJECT = gh.PROJECT
-TEMPLATE = ROOT / ".github/pull_request_template.md"
-CHECK = ROOT / ".claude/skills/pre-push/check.py"
+TEMPLATE = gh.ROOT / ".github/pull_request_template.md"
+CHECK = gh.ROOT / ".claude/skills/pre-push/check.py"
+BOARD = "Project Mark 1"
 REVIEW = "In review"
 
 
-def branch_issue(branch: str) -> int:
-    match = re.fullmatch(rf"(?:{'|'.join(gh.TYPES)})/(\d+)-[a-z0-9]+(?:-[a-z0-9]+)*", branch)
+def pr_issues(closes: list[int]) -> tuple[str, list[int]]:
+    """The current branch and the issues its PR closes: the branch's issue first, then --closes."""
+    branch = gh.run("git", "branch", "--show-current")
+    match = re.fullmatch(gh.branch_pattern(), branch)
     if not match:
         sys.exit(f"FAIL branch: '{branch}' is not <type>/<n>-<topic>. Open housekeeping PRs without an issue by hand "
                  f"(git.md \"Pull requests\").")
-    return int(match.group(1))
+    number = int(match.group(1))
+    return branch, [number] + [n for n in dict.fromkeys(closes) if n != number]
 
 
-def metadata(closes: list[int]) -> dict:
+def metadata(numbers: list[int]) -> dict:
     """What the PR copies from its issues: labels (union), milestone, and the References lines."""
-    issues = [gh.open_issue(n) for n in closes]
-    labels = sorted({label["name"] for issue in issues for label in issue["labels"]})
-    milestones = sorted({(issue.get("milestone") or {}).get("title") or "" for issue in issues})
-    parents = []
-    for issue in issues:
-        chain = gh.parents(issue["number"])
-        # "Part of" the closest parent: the story of a task, the epic of a story
-        if chain and chain[0]["number"] not in closes and chain[0]["number"] not in [p["number"] for p in parents]:
-            parents.append(chain[0])
+    issues = [gh.open_issue(n) for n in numbers]
+    parents = {}
+    for n in numbers:
+        up = gh.parent(n)  # "Part of" the closest parent: the story of a task, the epic of a story
+        if up and up["number"] not in numbers:
+            parents[up["number"]] = up
     return {
         "issues": [{"number": i["number"], "title": i["title"], "state": i["state"],
                     "type": (i.get("type") or {}).get("name")} for i in issues],
-        "labels": labels,
-        "milestones": milestones,
-        "references": [f"Closes #{n}" for n in closes] + [f"Part of #{p['number']}" for p in parents],
-        "parents": [{"number": p["number"], "title": p["title"]} for p in parents],
+        "labels": sorted({label["name"] for issue in issues for label in issue["labels"]}),
+        "milestones": sorted({(issue.get("milestone") or {}).get("title") or "" for issue in issues}),
+        "references": [f"Closes #{n}" for n in numbers] + [f"Part of #{n}" for n in parents],
+        "parents": [{"number": p["number"], "title": p["title"]} for p in parents.values()],
     }
 
 
-def section(body: str, heading: str) -> str | None:
+def check_references(body: str, meta: dict) -> list[str]:
+    """The References mirror the issues. The rest of the body (sections, Testing evidence) is checked by
+    pre-push/check.py, as in CI."""
     clean = re.sub(r"<!--[\s\S]*?-->", "", body)
-    parts = re.split(rf"^## {re.escape(heading)}\s*$", clean, maxsplit=1, flags=re.M)
-    return re.split(r"^## ", parts[1], flags=re.M)[0] if len(parts) == 2 else None
-
-
-def check_body(body: str, meta: dict) -> list[str]:
-    errors = []
-    testing = section(body, "Testing")
-    if testing is None:
-        errors.append("Missing a `## Testing` section.")
-    # evidence (story #42): a command with its output in a fenced block, or a screenshot
-    elif not re.search(r"^\s*```|!\[[^\]]*\]\(|<img\s", testing, re.M):
-        errors.append("Testing has no evidence: add the commands run with their output in a ``` block, or screenshots.")
-    refs = section(body, "References")
-    if refs is None:
-        errors.append("Missing a `## References` section.")
-    else:
-        lines = {re.sub(r"\s+", " ", line.strip()) for line in refs.splitlines() if line.strip()}
-        missing = [r for r in meta["references"] if r not in lines]
-        if missing:
-            errors.append(f"References lack: {', '.join(missing)}.")
-        wanted = {int(r.split("#")[1]) for r in meta["references"] if r.startswith("Closes")}
-        extra = [line for line in lines if (m := re.fullmatch(r"(?i)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)",
-                                                               line)) and int(m.group(1)) not in wanted]
-        if extra:
-            errors.append(f"References close issues the PR doesn't mirror: {', '.join(extra)}. Pass them with "
-                          f"--closes, or write `Part of`.")
+    parts = re.split(r"^## References\s*$", clean, maxsplit=1, flags=re.M)
+    if len(parts) < 2:
+        return ["Missing a `## References` section."]
+    lines = {re.sub(r"\s+", " ", line.strip()) for line in re.split(r"^## ", parts[1], flags=re.M)[0].splitlines()}
+    errors = [f"References lack: {', '.join(missing)}."] if (
+        missing := [r for r in meta["references"] if r not in lines]) else []
+    wanted = {i["number"] for i in meta["issues"]}
+    extra = [line for line in lines if (m := re.fullmatch(rf"(?i){gh.CLOSING} #(\d+)", line))
+             and int(m.group(1)) not in wanted]
+    if extra:
+        errors.append(f"References close issues the PR doesn't mirror: {', '.join(extra)}. Pass them with --closes, "
+                      f"or write `Part of`.")
     return errors
 
 
 def open_pr(branch: str) -> dict | None:
-    prs = json.loads(gh.run("gh", "pr", "list", "-R", REPO, "--head", branch, "--state", "open", "--json",
+    prs = json.loads(gh.run("gh", "pr", "list", "-R", gh.REPO, "--head", branch, "--state", "open", "--json",
                             "number,url,title,labels,milestone,assignees") or "[]")
     return prs[0] if prs else None
 
 
 def origin_state(branch: str) -> tuple[bool, int, int]:
-    """(on origin, ahead, behind) after a fetch."""
+    """(on origin, commits to push, commits only on origin) after a fetch."""
     gh.run("git", "fetch", "--quiet", "--prune", "origin")
-    remote = bool(gh.run("git", "branch", "--remotes", "--list", f"origin/{branch}"))
-    if not remote:
+    if not gh.run("git", "branch", "--remotes", "--list", f"origin/{branch}"):
         return False, gh.count(f"origin/main..{branch}"), 0
     return True, gh.count(f"origin/{branch}..{branch}"), gh.count(f"{branch}..origin/{branch}")
 
 
 def info(closes: list[int]) -> None:
-    branch = gh.run("git", "branch", "--show-current")
-    numbers = [branch_issue(branch)] + [n for n in closes if n != branch_issue(branch)]
+    branch, numbers = pr_issues(closes)
     remote, ahead, behind = origin_state(branch)
     out = {
         "branch": branch,
@@ -120,18 +104,9 @@ def info(closes: list[int]) -> None:
     print(json.dumps(out, indent=2))
 
 
-def set_status(item_id: int, fields: list[dict], name: str) -> tuple[list[str], str]:
-    status = next(f for f in fields if f["name"] == "Status")
-    option = next(o["id"] for o in status["options"] if o["name"]["raw"] == name)
-    body = json.dumps({"fields": [{"id": status["id"], "value": option}]})
-    return ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item_id}", "--input", "-"], body
-
-
 def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> None:
     """Checks everything first, then pushes, creates or updates the PR and sets the board."""
-    branch = gh.run("git", "branch", "--show-current")
-    number = branch_issue(branch)
-    numbers = [number] + [n for n in closes if n != number]
+    branch, numbers = pr_issues(closes)
     if gh.uncommitted_changes():
         sys.exit("FAIL git: uncommitted changes to tracked files. Commit them first.")
     meta = metadata(numbers)
@@ -140,81 +115,66 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
         sys.exit(f"FAIL issues: {', '.join(closed)} closed. Reopen them, or don't close them with this PR.")
     if len(meta["milestones"]) != 1 or not meta["milestones"][0]:
         sys.exit(f"FAIL milestone: the issues need one shared milestone, not {meta['milestones']}.")
-    if not any(l.startswith("area:") for l in meta["labels"]) or not any(l.startswith("discipline:")
-                                                                         for l in meta["labels"]):
+    if not {"area", "discipline"} <= {label.split(":")[0] for label in meta["labels"]}:
         sys.exit(f"FAIL labels: the issues need `area:*` and `discipline:*` labels, have {meta['labels']}.")
-    body = body_file.read_text()
-    errors = check_body(body, meta)
+    errors = check_references(body_file.read_text(), meta)
     if errors:
         sys.exit("FAIL body:\n" + "\n".join(f"  - {e}" for e in errors))
     remote, ahead, behind = origin_state(branch)
     if behind:
         sys.exit(f"FAIL branch: origin/{branch} has {behind} commit(s) that {branch} lacks. Ask the user how to "
                  f"reconcile them.")
-    if not gh.count(f"origin/main..{branch}"):
+    if not remote and not ahead:
         sys.exit(f"FAIL branch: {branch} has no commits ahead of main.")
-    # the pre-push checks with the planned title and body (they read the open PR's labels if there is one)
+    # the pre-push checks (title, body incl. Testing evidence, hygiene, format) with the planned title and body
     check = subprocess.run([sys.executable, str(CHECK), "--title", title, "--body-file", str(body_file)],
-                           cwd=ROOT, capture_output=True, text=True)
+                           cwd=gh.ROOT, capture_output=True, text=True)
     if check.returncode != 0:
         sys.exit(f"FAIL pre-push checks:\n{check.stdout}{check.stderr}")
 
     pr = open_pr(branch)
     milestone = meta["milestones"][0]
     steps: list[tuple[str, list[str]]] = []
-    if ahead or not remote:
+    if ahead:
         steps.append((f"push {branch} ({ahead} commit(s))", ["git", "push", "--set-upstream", "origin", branch]))
+    common = ["-R", gh.REPO, "--title", title, "--body-file", str(body_file), "--milestone", milestone]
     if pr:
-        edit = ["gh", "pr", "edit", str(pr["number"]), "-R", REPO, "--title", title, "--body-file", str(body_file),
-                "--milestone", milestone, "--add-assignee", "@me"]
-        have = {l["name"] for l in pr["labels"]}
-        for label in sorted(set(meta["labels"]) - have):
-            edit += ["--add-label", label]
-        for label in sorted(have - set(meta["labels"])):  # mirror the issues: drop labels they don't have
-            edit += ["--remove-label", label]
-        steps.append((f"update PR #{pr['number']}: title, body, labels {meta['labels']}, milestone {milestone}", edit))
+        have = {label["name"] for label in pr["labels"]}
+        edit = ["gh", "pr", "edit", str(pr["number"]), *common, "--add-assignee", "@me", "--add-project", BOARD]
+        edit += [arg for label in sorted(set(meta["labels"]) - have) for arg in ("--add-label", label)]
+        # mirror the issues: drop labels they don't have
+        edit += [arg for label in sorted(have - set(meta["labels"])) for arg in ("--remove-label", label)]
+        steps.append((f"update PR #{pr['number']}: labels {meta['labels']}, milestone {milestone}", edit))
     else:
-        cmd = ["gh", "pr", "create", "-R", REPO, "--base", "main", "--head", branch, "--title", title,
-               "--body-file", str(body_file), "--milestone", milestone, "--assignee", "@me"]
-        for label in meta["labels"]:
-            cmd += ["--label", label]
-        steps.append((f"create PR: labels {meta['labels']}, milestone {milestone}", cmd))
-
+        create_ = ["gh", "pr", "create", *common, "--base", "main", "--head", branch, "--assignee", "@me",
+                   "--project", BOARD]
+        create_ += [arg for label in meta["labels"] for arg in ("--label", label)]
+        steps.append((f"create PR: labels {meta['labels']}, milestone {milestone}, project {BOARD}", create_))
     for label, cmd in steps:
         if not dry_run:
             gh.run(*cmd)
         print(f"{'would' if dry_run else 'ok  '} {label}")
 
     # board (issues.md Lifecycle 3): the PR and its issues go In review
+    if dry_run:
+        print(f"would {'PR #' + str(pr['number']) if pr else 'the new PR'} and "
+              f"{', '.join(f'#{n}' for n in numbers)} -> {REVIEW} (unless already)")
+        return
+    pr = open_pr(branch)
     fields = gh.board_fields()
-    pr = open_pr(branch) if not dry_run else pr
-    targets = [(f"#{n}", gh.board_items(fields).get(n), None) for n in numbers]
-    if pr:
-        item = gh.board_items(fields, "PullRequest").get(pr["number"])
-        targets.insert(0, (f"PR #{pr['number']}", item, pr))
-    else:
-        targets.insert(0, ("the new PR", None, "new"))
-    for name, item, pr_ref in targets:
-        if item is None and pr_ref is None:
+    issues = gh.board_items(fields)
+    targets = [(f"PR #{pr['number']}", gh.board_items(fields, "PullRequest").get(pr["number"]))]
+    targets += [(f"#{n}", issues.get(n)) for n in numbers]
+    for name, item in targets:
+        if item is None:
             print(f"warning: {name} is not on the board")
-            continue
-        if item and item["fields"].get("Status") == REVIEW:
+        elif item["fields"].get("Status") == REVIEW:
             print(f"ok   {name} already {REVIEW}")
-            continue
-        if dry_run:
-            print(f"would {name}: {'add to the board, ' if item is None else ''}"
-                  f"{item['fields'].get('Status') if item else 'no status'} -> {REVIEW}")
-            continue
-        if item is None:  # add the PR to "Project Mark 1"
-            pr_id = gh.api(f"repos/{REPO}/pulls/{pr_ref['number']}")["id"]
-            item = {"id": gh.api(f"{PROJECT}/items", "-X", "POST", "-f", "type=PullRequest", "-F", f"id={pr_id}")["id"],
-                    "fields": {}}
-            print(f"ok   {name}: added to the board")
-        cmd, stdin = set_status(item["id"], fields, REVIEW)
-        gh.run(*cmd, input=stdin)
-        print(f"ok   {name}: {item['fields'].get('Status')} -> {REVIEW}")
-    if not dry_run:
-        print(f"url  {open_pr(branch)['url']}")
+        else:
+            cmd, stdin = gh.status_step(fields, item["id"], REVIEW)
+            gh.run(*cmd, input=stdin)
+            print(f"ok   {name}: {item['fields'].get('Status')} -> {REVIEW}")
+    print(f"url  {pr['url']}")
 
 
 def main() -> int:
