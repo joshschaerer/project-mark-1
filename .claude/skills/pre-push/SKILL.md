@@ -1,13 +1,20 @@
 ---
 name: pre-push
-description: Run before every push of a feature branch in Project Mark 1. Replays the required PR checks locally and runs a silent /code-review loop until clean, so the PR only gets the final review.
+description: Run before every push of a feature branch in Project Mark 1. Simplifies the change, replays the required PR checks locally and reviews with /code-review until clean, so the PR only gets a confirming review.
 ---
 
 # Pre-push
 
 Run this before every `git push` of a feature branch. Nothing in this skill posts to GitHub.
 
-## 1. Replay the CI checks
+## 1. Simplify
+Before the first push of the branch (no PR open for it yet), run `/simplify <branch>`; with the branch name it
+reviews the branch's changes, not just uncommitted ones. It looks for reuse, simpler structure and efficiency
+(`/code-review` only looks for bugs) and applies its changes directly. Keep what makes the code simpler, drop the
+rest, rerun the tests or commands that cover it, and commit. Skip it on later pushes: its changes would restart the
+review instead of converging.
+
+## 2. Replay the CI checks
 Commit everything first; the script refuses uncommitted changes to tracked files. Then run:
 ```
 python3 .claude/skills/pre-push/check.py [--title "<PR title>"] [--body-file <file>]
@@ -21,16 +28,25 @@ python3 .claude/skills/pre-push/check.py [--title "<PR title>"] [--body-file <fi
 - Fix every `FAIL` and run it again until everything passes. For C++ format, run the printed `git-clang-format`
   command, then commit.
 
-## 2. Silent review loop
-1. With the branch checked out, run `/code-review medium <branch>` (or higher if the change warrants it).
-   The review agent can't use `gh`, so it reviews the checkout.
-2. Verify every finding against the code. Drop false positives, and note why for each.
-3. Fix the confirmed findings, commit them (one-line messages, see git.md), and rerun step 1.
-4. Repeat until a round has no confirmed findings. After 3 rounds, stop and ask the user.
+## 3. Silent review loop
+Review and handle findings as in git.md "Code review". Post nothing to the PR during this loop.
+1. Run the review.
+2. Fix all confirmed findings of the round together, plus any code comments for dismissed findings. Before
+   committing, check the fix itself: rerun the tests or commands that cover it, and ask whether it adds complexity
+   that the next round will review. Prefer the simpler fix.
+3. Commit (one-line messages, see git.md), rerun the checks from step 2, and start the next round.
 
-Post nothing to the PR during this loop. Keep a tally: rounds, findings fixed, findings dismissed.
+**Clean:** a round that changed nothing and had no confirmed `important` findings.
+Stop and ask the user, with a recommendation, only when:
+- a finding needs a design or scope decision;
+- the loop doesn't converge: the same findings come back, or fixes keep causing new ones;
+- 8 rounds have passed.
 
-## 3. Push
-Push only once the checks pass and the last review round was clean. Ask first, as git.md requires. Then run the
-public review from git.md "Code review". Its summary comment starts with the tally, e.g.
-`Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
+Keep a tally: rounds, findings fixed, findings dismissed. Out-of-scope fixes (git.md "One topic per PR") and
+proposed follow-up issues aren't made during the loop; list them for the push question.
+
+## 4. Push
+Push only once the checks pass and the last round was clean. Ask first, as git.md requires, and say whether the
+branch is ready ("review clean, ready to push", or what is still open and why), together with any out-of-scope fixes
+and follow-up issues to create. Then run the public review from git.md "Code review". Its summary comment starts
+with the tally, e.g. `Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
