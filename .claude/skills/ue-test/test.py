@@ -98,7 +98,9 @@ def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
     for file, lines in index:
         for i, line in enumerate(lines):
             m = IMPLEMENT.search(line)
-            if m and f'"{path}"' in " ".join(lines[i:i + 4]):  # the macro may be wrapped over a few lines
+            # The macro may be wrapped over a few lines, but must not reach into the next test's macro.
+            window = [lines[i]] + [l for l in lines[i + 1:i + 4] if not IMPLEMENT.search(l)][:3]
+            if m and f'"{path}"' in " ".join(window):
                 run_test = re.compile(r"\b" + re.escape(m.group(1)) + r"::RunTest\b")
                 body = next((j for j, l in enumerate(lines) if run_test.search(l)), i)
                 return f"{file.relative_to(ROOT)}:{assertion_line(lines, body, message) + 1}"
@@ -191,7 +193,7 @@ def main() -> int:
                 if "No automation tests matched" in line:
                     no_match = True
                     kill_group(proc)  # nothing will run; don't wait for the editor to quit
-            proc.wait()
+            exit_code = proc.wait()
         except KeyboardInterrupt:
             kill_group(proc)
             raise
@@ -212,6 +214,10 @@ def main() -> int:
         if crashed:  # the run died inside a test, so it is a test failure, not a setup problem
             print(f"CRASHED  {crashed[-1]}\n\nFAIL tests: the run crashed during {crashed[-1]} "
                   f"({len(completed)} tests finished before). See the end of the log: {log_rel}")
+            return 1
+        if tests_started:  # between tests or while writing the report
+            print(f"FAIL tests: the run crashed after {tests_started[-1]} without writing a report "
+                  f"(exit code {exit_code}). See the end of the log: {log_rel}")
             return 1
         print(f"FAIL tests: no report was written and no test started. Log: {log_rel}")
         return 2
@@ -244,6 +250,10 @@ def main() -> int:
           f"({time.monotonic() - started:.0f}s). Report: {(report_dir / 'index.html').relative_to(ROOT)}  Log: {log_rel}")
     if not passed and not failed:
         return 2
+    if exit_code != 0:  # UnrealEditor-Cmd exits 0 even when tests fail, so this is a crash or an error exit
+        print(f"FAIL tests: UnrealEditor-Cmd exited with code {exit_code} after the tests (e.g. a crash on shutdown). "
+              f"See the end of the log: {log_rel}")
+        return 1
     return 1 if failed else 0
 
 
