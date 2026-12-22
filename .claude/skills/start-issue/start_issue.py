@@ -16,7 +16,7 @@ os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH"
 ROOT = Path(__file__).resolve().parents[3]
 REPO = "joshschaerer/project-mark-1"
 PROJECT = "users/joshschaerer/projectsV2/1"  # the board "Project Mark 1" (issues.md)
-NOT_STARTED = (None, "Backlog", "Ready")  # None: no status set yet
+MOVE_FROM = (None, "Backlog", "Ready", "Done")  # None: no status yet; Done: reopened
 WORKFLOW = (ROOT / ".github/workflows/pr-checks.yml").read_text()
 
 
@@ -181,13 +181,14 @@ def start(number: int, branch: str, dry_run: bool) -> None:
             steps.append((f"update {branch} from origin", ["git", "merge", "--ff-only", f"origin/{branch}"], None))
     else:
         if run("git", "branch", "--list", branch):
-            sys.exit(f"FAIL branch: a local {branch} is left from a merged or deleted PR. Delete it "
-                     f"(git branch -D {branch}) or pick another topic.")
+            sys.exit(f"FAIL branch: a local {branch} is left whose origin branch is gone (merged or deleted). "
+                     f"Pick another topic, or ask the user to check `git log origin/main..{branch}` and delete it.")
         steps += [("switch to main", ["git", "switch", "main"], None),
                   ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
                   (f"create {branch}", ["git", "switch", "-c", branch], None)]
 
-    # issues.md Lifecycle 2: the issue and its open parents go In progress if they haven't started.
+    # issues.md Lifecycle 2: the issue and its open parents go In progress if they haven't started
+    # or were reopened.
     # Later statuses stay: a resumed issue in review stays In review (Lifecycle 3).
     fields = board_fields()
     items = board_items(fields)
@@ -199,7 +200,7 @@ def start(number: int, branch: str, dry_run: bool) -> None:
             print(f"warning: #{n} is not on the board")
             continue
         current = item["fields"].get("Status")
-        if current in NOT_STARTED:
+        if current in MOVE_FROM:
             body = json.dumps({"fields": [{"id": status["id"], "value": in_progress}]})
             steps.append((f"#{n}: {current} -> In progress",
                           ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-"], body))
