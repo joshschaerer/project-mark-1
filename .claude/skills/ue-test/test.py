@@ -98,8 +98,9 @@ def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
     for file, lines in index:
         for i, line in enumerate(lines):
             m = IMPLEMENT.search(line)
-            if m and f'"{path}"' in line:
-                body = next((j for j, l in enumerate(lines) if f"{m.group(1)}::RunTest" in l), i)
+            if m and f'"{path}"' in " ".join(lines[i:i + 4]):  # the macro may be wrapped over a few lines
+                run_test = re.compile(r"\b" + re.escape(m.group(1)) + r"::RunTest\b")
+                body = next((j for j, l in enumerate(lines) if run_test.search(l)), i)
                 return f"{file.relative_to(ROOT)}:{assertion_line(lines, body, message) + 1}"
     parts = path.split(".")
     if len(parts) < 3:
@@ -139,6 +140,9 @@ def main() -> int:
             print(build.stdout.rstrip())
             print("FAIL tests: the build failed, nothing ran.")
             return 2
+        for line in build.stdout.splitlines():  # e.g. a relink that did not link: the tests may run old code
+            if line.startswith(("Warning", "A source file", "Updated")):
+                print(f"Build: {line}")
     stale = stale_module()
     if stale:
         print(f"FAIL tests: {stale}. Run /ue-build, then test again.")

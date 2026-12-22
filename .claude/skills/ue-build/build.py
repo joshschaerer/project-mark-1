@@ -239,7 +239,8 @@ def main() -> int:
         n = m.group(1) if m else ""
         detail = f"{n} action{'' if n == '1' else 's'}" if n else "built"
         print(f"PASS build ({detail})" if built else "PASS build (up to date)")
-        note = sync_manifest()
+        # Only the Development editor uses UnrealEditor.modules; other targets and configs have their own files.
+        note = sync_manifest() if (args.target, args.config) == ("Mark_1Editor", "Development") else ""
         if note:
             print(note)
         if any("] Link " in l and HOT_RELOAD_MODULE.search(l) for l in lines):
