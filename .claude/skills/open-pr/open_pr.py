@@ -186,6 +186,8 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
             gh.run(*cmd, input=stdin)
             print(f"ok   {name}: {item['fields'].get('Status')} -> {REVIEW}")
     print(f"url  {pr['url']}")
+    if pr_item is None:  # the PR must reach In review (issues.md Lifecycle 3); issues off the board only warn
+        sys.exit(f"FAIL board: PR #{pr['number']} is not on the board yet. Run `create` again to set its status.")
 
 
 def main() -> int:
