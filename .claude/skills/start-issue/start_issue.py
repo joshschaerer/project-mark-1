@@ -91,21 +91,36 @@ def merged_pr(branch: str) -> bool:
                "-q", "length") not in ("", "0")
 
 
-def existing_branch(number: int) -> tuple[str, str, bool]:
-    """The issue's branch after a fetch: (name, ref to read it from, on origin), or ''.
+def count(range_: str) -> int:
+    return int(run("git", "rev-list", "--count", range_))
 
-    Branches with a merged PR are skipped: a reopened issue starts a new branch instead of resuming on squash-merged
-    history.
+
+def issue_branches(number: int) -> list[dict]:
+    """Every local or origin branch <type>/<number>-<topic>, after a fetch.
+
+    `merged` branches had their PR squash-merged: a reopened issue starts a new branch instead of resuming on them.
+    `ahead`/`behind` compare a branch that is both local and on origin with origin.
     """
     run("git", "fetch", "--quiet", "--prune", "origin")
     refs = run("git", "branch", "--all", "--format=%(refname:short)").splitlines()
-    names = sorted({m.group(1) for r in refs for m in [re.fullmatch(rf"(?:origin/)?({branch_pattern(number)})", r)] if m})
-    names = [n for n in names if not merged_pr(n)]
-    if not names:
-        return "", "", False
-    name = names[0]
-    remote = f"origin/{name}" in refs
-    return name, name if name in refs else f"origin/{name}", remote
+    pattern = re.compile(rf"(?:origin/)?({branch_pattern(number)})")
+    names = sorted({m.group(1) for r in refs for m in [pattern.fullmatch(r)] if m})
+    branches = []
+    for name in names:
+        local, remote = name in refs, f"origin/{name}" in refs
+        both = local and remote
+        branches.append({"name": name, "local": local, "remote": remote, "merged": merged_pr(name),
+                         "ref": name if local else f"origin/{name}",
+                         "ahead": count(f"origin/{name}..{name}") if both else 0,
+                         "behind": count(f"{name}..origin/{name}") if both else 0})
+    return branches
+
+
+def open_issue(number: int) -> dict:
+    issue = api(f"repos/{REPO}/issues/{number}")
+    if "pull_request" in issue:
+        sys.exit(f"FAIL #{number} is a pull request, not an issue.")
+    return issue
 
 
 def closing_prs(number: int) -> list[dict]:
@@ -143,11 +158,14 @@ def pr_for(branch: str) -> dict | None:
 
 
 def info(number: int) -> None:
-    issue = api(f"repos/{REPO}/issues/{number}")
-    if "pull_request" in issue:
-        sys.exit(f"FAIL #{number} is a pull request, not an issue.")
+    issue = open_issue(number)
     items = board_items(board_fields())
-    branch, ref, _ = existing_branch(number)
+    branches = issue_branches(number)
+    for branch in branches:
+        ref = branch.pop("ref")
+        if not branch["merged"]:
+            branch["commits_ahead_of_main"] = run("git", "log", "--oneline", f"origin/main..{ref}").splitlines()
+            branch["pr"] = pr_for(branch["name"])
     out = {
         "number": number,
         "title": issue["title"],
@@ -160,9 +178,7 @@ def info(number: int) -> None:
                      "status": items.get(p["number"], {}).get("fields", {}).get("Status")} for p in parents(number)],
         "current_branch": run("git", "branch", "--show-current"),
         "uncommitted_changes": uncommitted_changes(),
-        "existing_branch": branch,
-        "commits_ahead_of_main": run("git", "log", "--oneline", f"origin/main..{ref}").splitlines() if ref else [],
-        "pr": pr_for(branch) if branch else None,
+        "branches": branches,
         "closing_prs": closing_prs(number),
         "body": issue.get("body") or "",
     }
@@ -170,28 +186,34 @@ def info(number: int) -> None:
 
 
 def start(number: int, branch: str, dry_run: bool) -> None:
+    """Checks everything first, then switches the branch and sets the board, so a refusal changes nothing."""
     if not re.fullmatch(branch_pattern(number), branch):
         sys.exit(f"FAIL branch: '{branch}' is not <type>/{number}-<topic> with a type from pr-checks.yml "
                  f"({', '.join(TYPES)}).")
-    if api(f"repos/{REPO}/issues/{number}")["state"] != "open":
+    if open_issue(number)["state"] != "open":
         sys.exit(f"FAIL #{number} is closed.")
     if run("git", "branch", "--show-current") != branch and uncommitted_changes():
         sys.exit("FAIL git: uncommitted changes to tracked files on another branch. Commit them first, or ask the "
                  "user what to do with them.")
 
-    existing, _, remote = existing_branch(number)
-    if existing and existing != branch:
-        sys.exit(f"FAIL branch: #{number} already has the branch {existing}. Resume it with that name.")
-    # (label, command, stdin); existing_branch() has fetched, so updates merge from origin without a second fetch
+    branches = issue_branches(number)
+    unmerged = [b["name"] for b in branches if not b["merged"]]
+    if unmerged and unmerged != [branch]:
+        sys.exit(f"FAIL branch: #{number} has the unmerged branch(es) {', '.join(unmerged)}. Resume one; ask the "
+                 f"user which if there are several.")
+    target = next((b for b in branches if b["name"] == branch), None)
+    if target and target["merged"]:
+        sys.exit(f"FAIL branch: {branch} already has a merged PR. Pick another topic.")
+    if target and target["ahead"] and target["behind"]:
+        sys.exit(f"FAIL branch: {branch} and origin/{branch} have diverged. Ask the user how to reconcile them.")
+
+    # (label, command, stdin); issue_branches() has fetched, so updates merge from origin without a second fetch
     steps: list[tuple[str, list[str], str | None]] = []
-    if existing:
+    if target:
         steps.append((f"check out {branch}", ["git", "switch", branch], None))
-        if remote:
+        if target["behind"]:
             steps.append((f"update {branch} from origin", ["git", "merge", "--ff-only", f"origin/{branch}"], None))
     else:
-        if run("git", "branch", "--list", branch):
-            sys.exit(f"FAIL branch: a local {branch} is left from a merged PR. "
-                     f"Pick another topic, or ask the user to check `git log origin/main..{branch}` and delete it.")
         steps += [("switch to main", ["git", "switch", "main"], None),
                   ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
                   (f"create {branch}", ["git", "switch", "-c", branch], None)]

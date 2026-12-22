@@ -14,12 +14,14 @@ python3 .claude/skills/start-issue/start_issue.py info <n>
 python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
 ```
 - `info` prints the issue (body, type, labels, milestone, board fields), its parent story and epic, the current
-  branch, whether tracked files have uncommitted changes, and an existing `<type>/<n>-*` branch with its commits and
-  PR (state, checks, unresolved review threads). `closing_prs` lists the PRs that close the issue (`Closes #n`),
-  including merged ones whose branch is gone.
-- `start` checks out the branch (an existing one, or a new one from an up-to-date `main`) and sets the board status
-  as in issues.md Lifecycle 2. It refuses a closed issue, uncommitted changes on another branch, a second branch for
-  the same issue, and names that don't follow git.md.
+  branch, whether tracked files have uncommitted changes, and every `<type>/<n>-*` branch (`merged` if its PR was
+  merged; otherwise its commits ahead of main, how far it is ahead of or behind origin, and its PR with checks and
+  unresolved review threads). `closing_prs` lists the PRs that close the issue (`Closes #n`), including merged ones
+  whose branch is gone.
+- `start` checks out the branch (an unmerged one, or a new one from an up-to-date `main`) and sets the board status
+  as in issues.md Lifecycle 2. It checks everything before changing anything, and refuses a closed issue, uncommitted
+  changes on another branch, a second branch next to an unmerged one, reusing a merged branch name, a branch that
+  diverged from origin, and names that don't follow git.md.
 
 ## Steps
 1. Run `info <n>` and read the issue: acceptance criteria ("Done when" or "Acceptance criteria"), notes and parents.
@@ -30,7 +32,7 @@ python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
      issues have clear criteria);
    - the work needs the user or the editor (`discipline:art`, `discipline:audio`, most `discipline:design`). Say what
      they need to do and what you can do around it.
-3. **Resuming** (`existing_branch` is set): run `start <n> <existing_branch>` and summarize where the work stands:
+3. **Resuming** (a branch in `branches` is not `merged`): run `start <n> <branch>` and summarize where the work stands:
    the commits ahead of main, the PR and its checks, unresolved review threads, and the plan comment on the issue if
    there is one. Continue from there, skipping the steps below.
 4. **Starting:** pick the branch `<type>/<n>-<topic>`.
