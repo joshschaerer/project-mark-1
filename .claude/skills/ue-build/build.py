@@ -21,7 +21,7 @@ UPROJECT = ROOT / "Mark_1.uproject"
 LOG = ROOT / "Saved" / "Logs" / "ue-build.log"
 MAX_ERRORS = 10
 # A numbered module ("libUnrealEditor-Mark_1-0001.dylib") is only linked when UBT builds for a running editor.
-HOT_RELOAD_MODULE = re.compile(r"libUnrealEditor-Mark_1-\d{4}\.dylib")
+HOT_RELOAD_MODULE = re.compile(r"libUnrealEditor-(?P<module>\w+)-\d{4}\.dylib")
 # Executor summaries: "run N action(s)" (UBA) or "Building N actions with M processes" (others).
 ACTIONS = re.compile(r"(?:run|Building) (\d+) action")
 
@@ -93,7 +93,8 @@ def sync_manifest(lines: list[str]) -> str:
     numbered module without it. The open editor loads the new module anyway, but anything started later from the
     manifest (UnrealEditor-Cmd for /ue-test) would load the old one.
     """
-    linked = [m.group(0) for l in lines if "Link" in l for m in [HOT_RELOAD_MODULE.search(l)] if m]
+    linked = {m.group("module"): m.group(0) for l in lines if "] Link " in l for m in [HOT_RELOAD_MODULE.search(l)]
+              if m and m.group("module") in project_modules()}
     manifest = ROOT / "Binaries" / "Mac" / "UnrealEditor.modules"
     if not linked or not manifest.exists():
         return ""
@@ -101,11 +102,18 @@ def sync_manifest(lines: list[str]) -> str:
         data = json.loads(manifest.read_text())
     except (OSError, ValueError):
         return f"Warning: could not read {manifest.name}; /ue-test may load an old module."
-    if data.get("Modules", {}).get("Mark_1") == linked[-1]:
+    modules = data.setdefault("Modules", {})
+    changed = {name: dylib for name, dylib in linked.items() if modules.get(name) != dylib}
+    if not changed:
         return ""
-    data.setdefault("Modules", {})["Mark_1"] = linked[-1]
+    modules.update(changed)
     manifest.write_text(json.dumps(data, indent="\t"))
-    return f"Updated {manifest.name} to {linked[-1]} (UBT skipped it)."
+    return f"Updated {manifest.name} to {', '.join(changed.values())} (UBT skipped it)."
+
+
+def project_modules() -> dict[str, Path]:
+    """Module name to folder, for every Source/<Module>/<Module>.Build.cs."""
+    return {d.name: d for d in (ROOT / "Source").iterdir() if (d / f"{d.name}.Build.cs").exists()}
 
 
 def kill_group(proc: subprocess.Popen) -> None:
@@ -196,12 +204,15 @@ def main() -> int:
             if (not steps and not relinked and any("(source file removed)" in l for l in lines)
                     and not any(re.search(r"\] Link ", l) for l in lines)):
                 relinked = True
-                for module_dir in (ROOT / "Source").iterdir():
-                    main_file = module_dir / f"{module_dir.name}.cpp"
-                    if main_file.exists():
-                        main_file.touch()
-                print("A source file was removed; relinking.")
-                steps.append(base)
+                touched = [f for name, folder in project_modules().items()
+                           for f in [next(folder.rglob(f"{name}.cpp"), None) or next(folder.rglob("*.cpp"), None)] if f]
+                for f in touched:
+                    f.touch()
+                if touched:
+                    print("A source file was removed; relinking.")
+                    steps.append(base)
+                else:
+                    print("Warning: a source file was removed, but no .cpp was found to force a relink.")
 
     log_rel = LOG.relative_to(ROOT)
     if timed_out.is_set():
@@ -223,7 +234,7 @@ def main() -> int:
         note = sync_manifest(lines)
         if note:
             print(note)
-        if any(HOT_RELOAD_MODULE.search(l) for l in lines):
+        if any("] Link " in l and HOT_RELOAD_MODULE.search(l) for l in lines):
             print("The editor hot reloads the new module (LogHotReload in its log). After changes to "
                   "UCLASS/USTRUCT/UPROPERTY/UFUNCTION declarations or constructors, restart the editor before "
                   "trusting the result.")
