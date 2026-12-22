@@ -65,12 +65,13 @@ def check_references(body: str, meta: dict) -> list[str]:
     lines = {re.sub(r"\s+", " ", line.strip()) for line in re.split(r"^## ", parts[1], flags=re.M)[0].splitlines()}
     errors = [f"References lack: {', '.join(missing)}."] if (
         missing := [r for r in meta["references"] if r not in lines]) else []
+    # GitHub closes issues named after a closing keyword anywhere in the body, also `Closes: #n` and `owner/repo#n`
     wanted = {i["number"] for i in meta["issues"]}
-    extra = [line for line in lines if (m := re.fullmatch(rf"(?i){gh.CLOSING} #(\d+)", line))
-             and int(m.group(1)) not in wanted]
+    extra = [m.group(0) for m in re.finditer(rf"(?i)\b{gh.CLOSING}:?\s+([\w.-]+/[\w.-]+)?#(\d+)", clean)
+             if (m.group(1) or gh.REPO).lower() != gh.REPO or int(m.group(2)) not in wanted]
     if extra:
-        errors.append(f"References close issues the PR doesn't mirror: {', '.join(extra)}. Pass them with --closes, "
-                      f"or write `Part of`.")
+        errors.append(f"The body closes issues the PR doesn't mirror: {', '.join(extra)}. Pass them with --closes, "
+                      f"or reword (`Part of #n`).")
     return errors
 
 
@@ -126,8 +127,10 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
                  f"reconcile them.")
     if not remote and not ahead:
         sys.exit(f"FAIL branch: {branch} has no commits ahead of main.")
-    # the pre-push checks (title, body incl. Testing evidence, hygiene, format) with the planned title and body
-    check = subprocess.run([sys.executable, str(CHECK), "--title", title, "--body-file", str(body_file)],
+    # the pre-push checks (title, body incl. Testing evidence, hygiene, format) with the planned title and body;
+    # an open PR's labels, milestone and assignees are not checked: the steps below set them from the issues
+    check = subprocess.run([sys.executable, str(CHECK), "--title", title, "--body-file", str(body_file),
+                            "--ignore-pr"],
                            cwd=gh.ROOT, capture_output=True, text=True)
     if check.returncode != 0:
         sys.exit(f"FAIL pre-push checks:\n{check.stdout}{check.stderr}")

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Replay the required PR checks from .github/workflows/pr-checks.yml locally.
 
-Usage: python3 .claude/skills/pre-push/check.py [--title TITLE] [--body-file FILE]
+Usage: python3 .claude/skills/pre-push/check.py [--title TITLE] [--body-file FILE] [--ignore-pr]
 
 If the current branch has an open PR, its title, body, labels, milestone and assignees are checked.
 --title and --body-file override the PR's values (use them before the PR exists).
+--ignore-pr skips the open PR's labels, milestone and assignees (open-pr sets them from the issues).
 Exit code 0 when every check passes, 1 otherwise.
 """
 import argparse
@@ -207,6 +208,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--title", help="PR title (overrides the open PR's)")
     parser.add_argument("--body-file", type=Path, help="PR description file (overrides the open PR's)")
+    parser.add_argument("--ignore-pr", action="store_true", help="check as if no PR were open")
     args = parser.parse_args()
 
     branch = run("git", "branch", "--show-current").stdout.strip()
@@ -215,7 +217,7 @@ def main():
     if run("git", "status", "--porcelain", "--untracked-files=no").stdout.strip():
         sys.exit("Commit or stash your changes first: the checks run on what will be pushed.")
 
-    pr = current_pr()
+    pr = None if args.ignore_pr else current_pr()
     title = args.title if args.title is not None else (pr["title"] if pr else None)
     body = (START_DIR / args.body_file).read_text() if args.body_file else (pr["body"] if pr else None)
 
