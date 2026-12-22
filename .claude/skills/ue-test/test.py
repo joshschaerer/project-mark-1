@@ -143,9 +143,12 @@ def main() -> int:
             print(build.stdout.rstrip())
             print("FAIL tests: the build failed, nothing ran.")
             return 2
-        for line in build.stdout.splitlines():  # e.g. a relink that did not link: the tests may run old code
+        for line in build.stdout.splitlines():
             if line.startswith(("Warning", "A source file", "Updated", "The editor hot reloads")):
                 print(f"Build: {line}")
+        if "relink did not link" in build.stdout or "no .cpp was found to force a relink" in build.stdout:
+            print("FAIL tests: the module may still contain removed code, so nothing ran. Fix the build first.")
+            return 2
     stale = stale_module()
     if stale:
         print(f"FAIL tests: {stale}. Run /ue-build, then test again.")
@@ -210,8 +213,10 @@ def main() -> int:
         if hung:  # a test that never finished is a failing test, not a setup problem
             print(f"HUNG     {hung[-1]}\n\nFAIL tests: {hung[-1]} did not finish within {args.timeout}s. Log: {log_rel}")
             return 1
-        print(f"FAIL tests: stopped after {args.timeout}s before any test started. Log: {log_rel}")
-        return 2
+        if not tests_started:
+            print(f"FAIL tests: stopped after {args.timeout}s before any test started. Log: {log_rel}")
+            return 2
+        # Every test finished and the editor hung on shutdown: read the results; the exit code check fails the run.
     try:
         report = json.loads((report_dir / "index.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
