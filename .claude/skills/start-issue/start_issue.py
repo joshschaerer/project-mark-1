@@ -94,13 +94,13 @@ def merged_pr(branch: str) -> bool:
 def existing_branch(number: int) -> tuple[str, str, bool]:
     """The issue's branch after a fetch: (name, ref to read it from, on origin), or ''.
 
-    A local-only branch with a merged PR is skipped (origin deletes merged branches): a reopened issue starts a new
-    branch instead of resuming on squash-merged history.
+    Branches with a merged PR are skipped: a reopened issue starts a new branch instead of resuming on squash-merged
+    history.
     """
     run("git", "fetch", "--quiet", "--prune", "origin")
     refs = run("git", "branch", "--all", "--format=%(refname:short)").splitlines()
     names = sorted({m.group(1) for r in refs for m in [re.fullmatch(rf"(?:origin/)?({branch_pattern(number)})", r)] if m})
-    names = [n for n in names if f"origin/{n}" in refs or not merged_pr(n)]
+    names = [n for n in names if not merged_pr(n)]
     if not names:
         return "", "", False
     name = names[0]
@@ -108,14 +108,17 @@ def existing_branch(number: int) -> tuple[str, str, bool]:
     return name, name if name in refs else f"origin/{name}", remote
 
 
-def linked_prs(number: int) -> list[dict]:
-    """PRs of this repo that mention the issue, from its timeline. Merged ones mean earlier work on it."""
+def closing_prs(number: int) -> list[dict]:
+    """PRs of this repo that close the issue (`Closes #n`, from its timeline). Merged ones mean earlier work on it;
+    `Part of` and `Follow-up` mentions don't count."""
+    closes = re.compile(rf"^\s*(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #{number}\b", re.I | re.M)
     prs = {}
     for page in api(f"repos/{REPO}/issues/{number}/timeline?per_page=100", "--paginate", "--slurp"):
         for event in page:
             source = (event.get("source") or {}).get("issue") or {}
             if event.get("event") == "cross-referenced" and "pull_request" in source \
-                    and source.get("repository", {}).get("full_name") == REPO:
+                    and source.get("repository", {}).get("full_name") == REPO \
+                    and closes.search(source.get("body") or ""):
                 merged = bool(source["pull_request"].get("merged_at"))
                 prs[source["number"]] = {"number": source["number"], "title": source["title"],
                                          "state": "merged" if merged else source["state"]}
@@ -160,7 +163,7 @@ def info(number: int) -> None:
         "existing_branch": branch,
         "commits_ahead_of_main": run("git", "log", "--oneline", f"origin/main..{ref}").splitlines() if ref else [],
         "pr": pr_for(branch) if branch else None,
-        "linked_prs": linked_prs(number),
+        "closing_prs": closing_prs(number),
         "body": issue.get("body") or "",
     }
     print(json.dumps(out, indent=2))
