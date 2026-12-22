@@ -16,7 +16,7 @@ os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH"
 ROOT = Path(__file__).resolve().parents[3]
 REPO = "joshschaerer/project-mark-1"
 PROJECT = "users/joshschaerer/projectsV2/1"  # the board "Project Mark 1" (issues.md)
-NOT_STARTED = ("Backlog", "Ready")
+NOT_STARTED = (None, "Backlog", "Ready")  # None: no status set yet
 WORKFLOW = (ROOT / ".github/workflows/pr-checks.yml").read_text()
 
 
@@ -155,7 +155,8 @@ def start(number: int, branch: str, dry_run: bool) -> None:
                   ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
                   (f"create {branch}", ["git", "switch", "-c", branch], None)]
 
-    # issues.md Lifecycle 2: the issue goes In progress, its open parents too if they haven't started
+    # issues.md Lifecycle 2: the issue and its open parents go In progress if they haven't started.
+    # Later statuses stay: a resumed issue in review stays In review (Lifecycle 3).
     fields = board_fields()
     items = board_items(fields)
     status = next(f for f in fields if f["name"] == "Status")
@@ -166,7 +167,7 @@ def start(number: int, branch: str, dry_run: bool) -> None:
             print(f"warning: #{n} is not on the board")
             continue
         current = item["fields"].get("Status")
-        if current != "In progress" if n == number else current in NOT_STARTED:
+        if current in NOT_STARTED:
             body = json.dumps({"fields": [{"id": status["id"], "value": in_progress}]})
             steps.append((f"#{n}: {current} -> In progress",
                           ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-"], body))
