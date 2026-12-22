@@ -51,14 +51,15 @@ def stale_module() -> str:
     so a stale manifest would test old code.
     """
     try:
-        loaded = json.loads(MANIFEST.read_text())["Modules"]["Mark_1"]
+        loaded = json.loads(MANIFEST.read_text())["Modules"]
     except (OSError, ValueError, KeyError):
         return ""
-    own = re.compile(r"libUnrealEditor-Mark_1(-\d{4})?\.dylib")  # not other modules such as Mark_1Tests
-    modules = sorted((p for p in MANIFEST.parent.glob("libUnrealEditor-Mark_1*.dylib") if own.fullmatch(p.name)),
-                     key=lambda p: p.stat().st_mtime)
-    if modules and modules[-1].name != loaded:
-        return f"{MANIFEST.name} loads {loaded}, but {modules[-1].name} is newer"
+    for name, dylib in loaded.items():
+        own = re.compile(rf"libUnrealEditor-{re.escape(name)}(-\d{{4}})?\.dylib")  # not Mark_1Tests for Mark_1
+        builds = sorted((p for p in MANIFEST.parent.glob(f"libUnrealEditor-{name}*.dylib") if own.fullmatch(p.name)),
+                        key=lambda p: p.stat().st_mtime)
+        if builds and builds[-1].name != dylib:
+            return f"{MANIFEST.name} loads {dylib}, but {builds[-1].name} is newer"
     return ""
 
 
@@ -74,23 +75,29 @@ def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
     the test path literal (IMPLEMENT_*_AUTOMATION_TEST, or the CQTest TEST_CLASS prefix plus TEST_METHOD name).
     """
     parts = path.split(".")
+    method = re.compile(r"TEST_METHOD\(\s*" + re.escape(parts[-1]) + r"\s*\)")
     for cut in range(len(parts), 1, -1):
         literal = '"' + ".".join(parts[:cut]) + '"'
+        fallback = ""
         for file, lines in index:
-            starts = [i for i, l in enumerate(lines) if literal in l]
-            if not starts:
+            start = next((i for i, l in enumerate(lines) if literal in l), None)
+            if start is None:
                 continue
-            start = starts[0]
-            if cut < len(parts):  # CQTest: the method is declared below the class
-                method = re.compile(r"TEST_METHOD\(\s*" + re.escape(parts[-1]) + r"\s*\)")
-                start = next((i for i in range(start, len(lines)) if method.search(lines[i])), start)
             rel = file.relative_to(ROOT)
+            if cut < len(parts):  # CQTest: the class path, with the method declared below it
+                at = next((i for i in range(start, len(lines)) if method.search(lines[i])), None)
+                if at is None:  # another class with the same path; keep looking
+                    fallback = fallback or f"{rel}:{start + 1}"
+                    continue
+                start = at
             for desc in re.findall(r"'([^']+)'", message):
                 needle = f'"{desc}"'
                 hit = next((i for i in range(start, len(lines)) if needle in lines[i]), None)
                 if hit is not None:
                     return f"{rel}:{hit + 1}"
             return f"{rel}:{start + 1}"
+        if fallback:
+            return fallback
     return ""
 
 
@@ -130,7 +137,8 @@ def main() -> int:
                 f.unlink()
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    test_filter = "+".join(args.filters)
+    # RunTests matches anywhere in the path by default; "^" anchors a filter to the start.
+    test_filter = "+".join(f if f.startswith(("^", "StartsWith:", "Group:")) else "^" + f for f in args.filters)
     cmd = [str(editor_cmd), str(UPROJECT), f"-ExecCmds=Automation RunTests {test_filter}",
            "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report_dir}",
            "-unattended", "-nopause", "-nosplash", "-NullRHI", "-NoSound", "-stdout", "-FullStdOutLogOutput"]

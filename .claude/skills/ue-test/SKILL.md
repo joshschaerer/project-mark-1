@@ -8,8 +8,8 @@ description: Run Project Mark 1's automation tests headless, filtered by test pa
 ```
 python3 .claude/skills/ue-test/test.py [filter ...] [--no-build] [--timeout 1800]
 ```
-- Filters are test path prefixes (`Project.Player.Dash`); several are combined. The default is `Project`, the prefix
-  of all project tests.
+- Filters are test path prefixes (`Project.Player.Dash`, anchored with `^`); several are combined. The default is
+  `Project`, the prefix of all project tests.
 - Builds first with `/ue-build` so the tests never run stale code; `--no-build` skips that.
 - Runs `UnrealEditor-Cmd` headless (`-ExecCmds="Automation RunTests <filter>"`, `-NullRHI`). Startup takes 20 to 50 s.
   It works with the editor open or closed; the open editor is not touched.
