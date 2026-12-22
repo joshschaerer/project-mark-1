@@ -65,10 +65,12 @@ def check_references(body: str, meta: dict) -> list[str]:
     lines = {re.sub(r"\s+", " ", line.strip()) for line in re.split(r"^## ", parts[1], flags=re.M)[0].splitlines()}
     errors = [f"References lack: {', '.join(missing)}."] if (
         missing := [r for r in meta["references"] if r not in lines]) else []
-    # GitHub closes issues named after a closing keyword anywhere in the body, also `Closes: #n` and `owner/repo#n`
+    # GitHub closes issues named after a closing keyword anywhere in the body: `#n`, `owner/repo#n` or the issue URL,
+    # also after a colon
     wanted = {i["number"] for i in meta["issues"]}
-    extra = [m.group(0) for m in re.finditer(rf"(?i)\b{gh.CLOSING}:?\s+([\w.-]+/[\w.-]+)?#(\d+)", clean)
-             if (m.group(1) or gh.REPO).lower() != gh.REPO or int(m.group(2)) not in wanted]
+    ref = r"(?:#|([\w.-]+/[\w.-]+)#|https?://github\.com/([\w.-]+/[\w.-]+)/issues/)(\d+)"
+    extra = [m.group(0) for m in re.finditer(rf"(?i)\b{gh.CLOSING}:?\s+{ref}", clean)
+             if (m.group(1) or m.group(2) or gh.REPO).lower() != gh.REPO or int(m.group(3)) not in wanted]
     if extra:
         errors.append(f"The body closes issues the PR doesn't mirror: {', '.join(extra)}. Pass them with --closes, "
                       f"or reword (`Part of #n`).")
