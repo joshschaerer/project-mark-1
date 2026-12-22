@@ -8,10 +8,11 @@ description: Run before every push of a feature branch in Project Mark 1. Simpli
 Run this before every `git push` of a feature branch. Nothing in this skill posts to GitHub.
 
 ## 1. Simplify
-Once per branch, run `/simplify` (it reviews the branch diff against main). It looks for reuse, simpler structure and efficiency
+Before the first push of the branch (no PR open for it yet), run `/simplify <branch>`; with the branch name it
+reviews the branch's changes, not just uncommitted ones. It looks for reuse, simpler structure and efficiency
 (`/code-review` only looks for bugs) and applies its changes directly. Keep what makes the code simpler, drop the
-rest, rerun the tests or commands that cover it, and commit. Don't run it again in later rounds: its changes would
-restart the review instead of converging.
+rest, rerun the tests or commands that cover it, and commit. Skip it on later pushes: its changes would restart the
+review instead of converging.
 
 ## 2. Replay the CI checks
 Commit everything first; the script refuses uncommitted changes to tracked files. Then run:
