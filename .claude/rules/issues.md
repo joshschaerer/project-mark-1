@@ -47,6 +47,7 @@ Labels only carry what has no built-in field. Never create labels for type, stat
 ## Lifecycle
 1. New issues start in **Backlog**. They move to **Ready** when their acceptance criteria are clear.
 2. Starting work: set **In progress**, create the branch `<type>/<issue#>-<topic>` (e.g. `feat/12-player-dash`).
+   `/start-issue <n>` does both.
 3. When the PR is opened, it goes on the board as **In review** and its linked issues move to **In review**.
    When it merges, both move to **Done**.
 4. When the last task of a story closes, close the story. When the last story of an epic closes, close the epic.
