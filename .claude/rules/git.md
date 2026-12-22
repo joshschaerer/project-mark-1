@@ -63,8 +63,9 @@ Before every push, run `/pre-push` (`.claude/skills/pre-push/`), so the PR only 
 Both reviews, the silent one in `/pre-push` and the public one below, follow the same rules:
 - Run `/code-review <level> <branch> --max-findings all` with the branch checked out (the review agent can't use
   `gh`). The level is `medium`, or higher if the change warrants it; both reviews of a PR use the same level.
-- Verify every finding against the code. Only confirmed `important` findings (bugs the change adds) block. Fix
-  `nit` and `pre_existing` findings only together with other fixes, otherwise note them.
+- Verify every finding against the code. Only confirmed `important` findings (bugs the change adds, including
+  broken project rules) block. Some models also report `nit` and `pre_existing` findings: fix those only together
+  with other fixes, otherwise note them.
 - Dismiss false positives with a reason, and findings about code or structures that don't exist yet. If a concern is
   real for later, propose a follow-up issue (issues.md).
 - If a dismissed finding is likely to come back (each review agent starts fresh), add a short code comment at that
