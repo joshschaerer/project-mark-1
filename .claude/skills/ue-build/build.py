@@ -86,6 +86,25 @@ def running_editors() -> list[str]:
     return [l for l in out.splitlines() if re.search(r"/UnrealEditor(-Mac-\w+)?\.app/Contents/MacOS/", l)]
 
 
+def sync_manifest(lines: list[str]) -> str:
+    """Point UnrealEditor.modules at the hot reload module this build linked, if UBT skipped that.
+
+    UBT only rewrites the manifest when it runs its WriteMetadata action, and a hot reload build sometimes links a new
+    numbered module without it. The open editor loads the new module anyway, but anything started later from the
+    manifest (UnrealEditor-Cmd for /ue-test) would load the old one.
+    """
+    linked = [m.group(0) for l in lines if "Link" in l for m in [HOT_RELOAD_MODULE.search(l)] if m]
+    manifest = ROOT / "Binaries" / "Mac" / "UnrealEditor.modules"
+    if not linked or not manifest.exists():
+        return ""
+    data = json.loads(manifest.read_text())
+    if data.get("Modules", {}).get("Mark_1") == linked[-1]:
+        return ""
+    data.setdefault("Modules", {})["Mark_1"] = linked[-1]
+    manifest.write_text(json.dumps(data, indent="\t"))
+    return f"Updated {manifest.name} to {linked[-1]} (UBT skipped it)."
+
+
 def kill_group(proc: subprocess.Popen) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -185,6 +204,9 @@ def main() -> int:
         n = m.group(1) if m else ""
         detail = f"{n} action{'' if n == '1' else 's'}" if n else "built"
         print(f"PASS build ({detail})" if built else "PASS build (up to date)")
+        note = sync_manifest(lines)
+        if note:
+            print(note)
         if any(HOT_RELOAD_MODULE.search(l) for l in lines):
             print("The editor hot reloads the new module (LogHotReload in its log). After changes to "
                   "UCLASS/USTRUCT/UPROPERTY/UFUNCTION declarations or constructors, restart the editor before "
