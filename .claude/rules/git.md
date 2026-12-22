@@ -35,7 +35,7 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
   config in `.clang-format`). Only changed lines are checked; leave untouched code as it is.
 
 ## Pull requests
-- One topic per PR. Fixes to another tool or area found along the way go into their own PR, unless this PR can't work
+- One topic per PR: fixes to another tool or area found along the way go into their own PR, unless this PR can't work
   without them.
 - The title matches the final squash commit: `type(scope): summary`.
 - The description follows `.github/pull_request_template.md`. In its References section, link issues one per line:
@@ -58,12 +58,20 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 ## Code review
 Every PR needs a `code-review` commit status on its head commit before it can merge. A new push removes it.
 Branch protection also blocks merging while any review thread is unresolved.
-Before every push, run `/pre-push` (`.claude/skills/pre-push/`): it replays the CI checks, runs `/simplify` and
-reviews until clean, so the PR only gets a confirming review below.
-1. Check out the PR's branch, then run `/code-review <level> <branch> --max-findings all` at the level `/pre-push`
-   used (`medium` or higher). The review agent can't use `gh`, so it must review the checked-out branch.
-   Verify each finding, then post the confirmed `important` ones as inline review comments (nits and pre-existing
-   findings only if worth fixing):
+Before every push, run `/pre-push` (`.claude/skills/pre-push/`), so the PR only gets a confirming review.
+
+Both reviews, the silent one in `/pre-push` and the public one below, follow the same rules:
+- Run `/code-review <level> <branch> --max-findings all` with the branch checked out (the review agent can't use
+  `gh`). The level is `medium`, or higher if the change warrants it; both reviews of a PR use the same level.
+- Verify every finding against the code. Only confirmed `important` findings (bugs the change adds) block. Fix
+  `nit` and `pre_existing` findings only together with other fixes, otherwise note them.
+- Dismiss false positives with a reason, and findings about code or structures that don't exist yet. If a concern is
+  real for later, propose a follow-up issue (issues.md).
+- If a dismissed finding is likely to come back (each review agent starts fresh), add a short code comment at that
+  spot with the reason.
+
+Public review:
+1. Post the confirmed findings as inline review comments:
    `gh api repos/joshschaerer/project-mark-1/pulls/<n>/reviews` with `commit_id`, `comments` and `event=COMMENT`
    (without `event` the review stays pending and invisible).
 2. Address every finding: fix it, or explain in its thread why it doesn't apply. Then reply in the thread
