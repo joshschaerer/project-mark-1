@@ -86,29 +86,35 @@ def running_editors() -> list[str]:
     return [l for l in out.splitlines() if re.search(r"/UnrealEditor(-Mac-\w+)?\.app/Contents/MacOS/", l)]
 
 
-def sync_manifest(lines: list[str]) -> str:
-    """Point UnrealEditor.modules at the hot reload module this build linked, if UBT skipped that.
+def sync_manifest() -> str:
+    """Point UnrealEditor.modules at each project module's newest build, if UBT left it on an older one.
 
     UBT only rewrites the manifest when it runs its WriteMetadata action, and a hot reload build sometimes links a new
     numbered module without it. The open editor loads the new module anyway, but anything started later from the
-    manifest (UnrealEditor-Cmd for /ue-test) would load the old one.
+    manifest (UnrealEditor-Cmd for /ue-test) would load the old one. After a successful build the newest
+    libUnrealEditor-<Module>[-NNNN].dylib is the last one UBT linked, so the manifest is pointed there.
     """
-    linked = {m.group("module"): m.group(0) for l in lines if "] Link " in l for m in [HOT_RELOAD_MODULE.search(l)]
-              if m and m.group("module") in project_modules()}
     manifest = ROOT / "Binaries" / "Mac" / "UnrealEditor.modules"
-    if not linked or not manifest.exists():
+    if not manifest.exists():
         return ""
     try:
         data = json.loads(manifest.read_text())
     except (OSError, ValueError):
         return f"Warning: could not read {manifest.name}; /ue-test may load an old module."
     modules = data.setdefault("Modules", {})
-    changed = {name: dylib for name, dylib in linked.items() if modules.get(name) != dylib}
+    changed = {}
+    for name in project_modules():
+        own = re.compile(rf"libUnrealEditor-{re.escape(name)}(-\d{{4}})?\.dylib")
+        builds = [p for p in manifest.parent.glob(f"libUnrealEditor-{name}*.dylib") if own.fullmatch(p.name)]
+        if builds:
+            newest = max(builds, key=lambda p: p.stat().st_mtime).name
+            if modules.get(name) != newest:
+                changed[name] = newest
     if not changed:
         return ""
     modules.update(changed)
     manifest.write_text(json.dumps(data, indent="\t"))
-    return f"Updated {manifest.name} to {', '.join(changed.values())} (UBT skipped it)."
+    return f"Updated {manifest.name} to {', '.join(changed.values())} (UBT left it on an older build)."
 
 
 def project_modules() -> dict[str, Path]:
@@ -213,6 +219,8 @@ def main() -> int:
                     steps.append(base)
                 else:
                     print("Warning: a source file was removed, but no .cpp was found to force a relink.")
+            elif relinked and not steps and not any("] Link " in l for l in lines):
+                print("Warning: the relink did not link; the module may still contain the removed file's code.")
 
     log_rel = LOG.relative_to(ROOT)
     if timed_out.is_set():
@@ -231,7 +239,7 @@ def main() -> int:
         n = m.group(1) if m else ""
         detail = f"{n} action{'' if n == '1' else 's'}" if n else "built"
         print(f"PASS build ({detail})" if built else "PASS build (up to date)")
-        note = sync_manifest(lines)
+        note = sync_manifest()
         if note:
             print(note)
         if any("] Link " in l and HOT_RELOAD_MODULE.search(l) for l in lines):
