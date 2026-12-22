@@ -202,7 +202,7 @@ def start(number: int, branch: str, dry_run: bool) -> None:
         sys.exit(f"FAIL branch: #{number} has the unmerged branch(es) {', '.join(unmerged)}. Resume one; ask the "
                  f"user which if there are several.")
     target = next((b for b in branches if b["name"] == branch), None)
-    if target and target["merged"]:
+    if target["merged"] if target else merged_pr(branch):  # also when the merged branch was deleted
         sys.exit(f"FAIL branch: {branch} already has a merged PR. Pick another topic.")
     if target and target["ahead"] and target["behind"]:
         sys.exit(f"FAIL branch: {branch} and origin/{branch} have diverged. Ask the user how to reconcile them.")
@@ -214,9 +214,9 @@ def start(number: int, branch: str, dry_run: bool) -> None:
         if target["behind"]:
             steps.append((f"update {branch} from origin", ["git", "merge", "--ff-only", f"origin/{branch}"], None))
     else:
-        steps += [("switch to main", ["git", "switch", "main"], None),
-                  ("update main", ["git", "merge", "--ff-only", "origin/main"], None),
-                  (f"create {branch}", ["git", "switch", "-c", branch], None)]
+        # from the fetched origin/main: local main may be behind or carry stray commits
+        steps.append((f"create {branch} from origin/main", ["git", "switch", "--no-track", "-c", branch, "origin/main"],
+                      None))
 
     # issues.md Lifecycle 2: the issue and its open parents go In progress if they haven't started
     # or were reopened.
