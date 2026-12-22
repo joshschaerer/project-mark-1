@@ -7,6 +7,7 @@ Filters are test path prefixes, e.g. `Mark_1.Player`; several are combined. The 
 Saved/Automation/ue-test/. Exit code: 0 all passed, 1 a test failed, 2 nothing ran (no match, build or run error).
 """
 import argparse
+import itertools
 import json
 import os
 import re
@@ -99,7 +100,7 @@ def locate(path: str, message: str, index: list[tuple[Path, list[str]]]) -> str:
         for i, line in enumerate(lines):
             m = IMPLEMENT.search(line)
             # The macro may be wrapped over a few lines, but must not reach into the next test's macro.
-            window = [lines[i]] + [l for l in lines[i + 1:i + 4] if not IMPLEMENT.search(l)][:3]
+            window = [lines[i]] + list(itertools.takewhile(lambda l: not IMPLEMENT.search(l), lines[i + 1:i + 4]))
             if m and f'"{path}"' in " ".join(window):
                 run_test = re.compile(r"\b" + re.escape(m.group(1)) + r"::RunTest\b")
                 body = next((j for j, l in enumerate(lines) if run_test.search(l)), i)
