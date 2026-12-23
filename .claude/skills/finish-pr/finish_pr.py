@@ -26,6 +26,8 @@ DONE = "Done"
 def find_pr(number: int | None, current: str) -> dict:
     """The PR with its closing issues; without a number, the PR of the current branch."""
     if number is None:
+        if not current:  # detached HEAD: `gh pr list --head ""` would list every PR
+            sys.exit("FAIL pr: no branch checked out. Pass the PR number.")
         prs = json.loads(gh.run("gh", "pr", "list", "-R", gh.REPO, "--head", current, "--state", "all", "--json",
                                 "number") or "[]")
         if not prs:
@@ -57,35 +59,38 @@ def still_open(issues: list[int], wait: bool) -> list[int]:
 
 
 def parents_to_close(issues: list[int]) -> list[dict]:
-    """The parents (story, then epic) that are open and whose sub-issues are all closed, counting the issues and the
-    parents closed before them as closed. Each parent is checked once, closest first."""
-    result, seen, closing = [], set(), set(issues)
-    for number in issues:
-        for up in gh.parents(number):
-            if up["number"] in seen:
-                break  # checked from an earlier issue, and so was the rest of its chain
-            seen.add(up["number"])
-            if up["state"] != "open":
-                continue
-            if any(s["state"] == "open" and s["number"] not in closing for s in sub_issues(up["number"])):
-                break  # an open story keeps its epic open too
-            result.append(up)
-            closing.add(up["number"])
-    return result
+    """The open parents (stories, epics) whose sub-issues are all closed, counting the issues and the parents closed
+    by this run as closed. Repeats until nothing changes: an epic can close only after its last story did, and that
+    story may come from another issue's chain."""
+    ancestors = {up["number"]: up for n in issues for up in gh.parents(n) if up["state"] == "open"}
+    subs = {n: sub_issues(n) for n in ancestors}
+    result, closing = [], set(issues)
+    while True:
+        done = [up for n, up in ancestors.items() if n not in closing
+                and all(s["state"] == "closed" or s["number"] in closing for s in subs[n])]
+        if not done:
+            return result
+        result += done
+        closing |= {up["number"] for up in done}
 
 
-def local_branch(pr: dict) -> dict:
-    """The PR's local branch: whether it exists and holds only what the PR merged."""
-    branch = pr["headRefName"]
+def merged(ref: str, pr: dict) -> bool:
+    """Whether `ref` holds only commits the PR merged: its head, or an older one."""
+    if gh.run("git", "rev-parse", ref) == pr["headRefOid"]:
+        return True
+    gh.run("git", "fetch", "--quiet", "origin", f"pull/{pr['number']}/head")  # GitHub keeps the PR head
+    return subprocess.run(["git", "merge-base", "--is-ancestor", ref, "FETCH_HEAD"], cwd=gh.ROOT).returncode == 0
+
+
+def pr_branch(pr: dict) -> dict:
+    """The PR's branch, locally and on origin: whether it exists and holds only what the PR merged."""
+    name = pr["headRefName"]
     gh.run("git", "fetch", "--quiet", "--prune", "origin")
-    if not gh.run("git", "branch", "--list", branch):
-        return {"name": branch, "exists": False}
-    pushed = gh.run("git", "rev-parse", branch) == pr["headRefOid"]
-    if not pushed:  # an older local head is fine; GitHub keeps the PR head as pull/<n>/head
-        gh.run("git", "fetch", "--quiet", "origin", f"pull/{pr['number']}/head")
-        pushed = subprocess.run(["git", "merge-base", "--is-ancestor", branch, "FETCH_HEAD"],
-                                cwd=gh.ROOT).returncode == 0
-    return {"name": branch, "exists": True, "only_merged_commits": pushed}
+    local = bool(gh.run("git", "branch", "--list", name))
+    remote = bool(gh.run("git", "branch", "--remotes", "--list", f"origin/{name}"))
+    return {"name": name, "local": local, "remote": remote,
+            "only_merged_commits": all(merged(ref, pr) for ref, there in ((name, local), (f"origin/{name}", remote))
+                                       if there)}
 
 
 def status(items: dict, number: int) -> str | None:
@@ -130,7 +135,7 @@ def info(number: int | None) -> None:
                "status": status(gh.board_items(fields, "PullRequest"), pr["number"])},
         "issues": [{"number": n, "state": gh.open_issue(n)["state"], "status": status(items, n)} for n in issues],
         "parents": list(chain.values()),
-        "branch": local_branch(pr),
+        "branch": pr_branch(pr),
         "current_branch": current,
         "uncommitted_changes": gh.uncommitted_changes(),
         "review": review(pr),
@@ -144,12 +149,13 @@ def finish(number: int | None, dry_run: bool) -> None:
     pr = find_pr(number, current)
     if pr["state"] != "MERGED":
         sys.exit(f"FAIL pr: #{pr['number']} is {pr['state'].lower()}, not merged.")
-    branch = local_branch(pr)
+    branch = pr_branch(pr)
     switch = current == branch["name"]
     if switch and gh.uncommitted_changes():  # on another branch, main is updated without a checkout
         sys.exit(f"FAIL git: uncommitted changes to tracked files on {current}. Ask the user what to do with them.")
-    if branch["exists"] and not branch["only_merged_commits"]:
-        sys.exit(f"FAIL branch: {branch['name']} has commits the PR didn't merge. Ask the user what to do with them.")
+    if not branch["only_merged_commits"]:
+        sys.exit(f"FAIL branch: {branch['name']} (local or on origin) has commits the PR didn't merge. Ask the user "
+                 f"what to do with them.")
     if gh.run("git", "branch", "--list", "main") and gh.count("origin/main..main"):
         sys.exit("FAIL main: local main has commits that origin/main lacks. Ask the user what to do with them.")
     issues = closed_issues(pr)
@@ -159,7 +165,7 @@ def finish(number: int | None, dry_run: bool) -> None:
         print(f"warning: {', '.join(open_)} still open")
     parents = parents_to_close(issues)
 
-    # (label, command, stdin); local_branch() has fetched, so main updates from origin/main without a second fetch
+    # (label, command, stdin); pr_branch() has fetched, so main updates from origin/main without a second fetch
     steps: list[tuple[str, list[str], str | None]] = []
     if switch:
         steps.append(("switch to main", ["git", "switch", "main"], None))
@@ -167,10 +173,10 @@ def finish(number: int | None, dry_run: bool) -> None:
         steps.append(("update main from origin", ["git", "merge", "--ff-only", "origin/main"], None))
     else:  # work on another branch goes on: fast-forward main without checking it out
         steps.append(("update main from origin", ["git", "fetch", "--quiet", ".", "origin/main:main"], None))
-    if branch["exists"]:
+    if branch["local"]:
         # squash merges leave the branch unmerged for git: -D, after checking its commits are in the PR
         steps.append((f"delete local branch {branch['name']}", ["git", "branch", "-D", branch["name"]], None))
-    if gh.run("git", "branch", "--remotes", "--list", f"origin/{branch['name']}"):
+    if branch["remote"]:
         steps.append((f"delete origin/{branch['name']}", ["git", "push", "origin", "--delete", branch["name"]], None))
     for p in parents:  # issues.md Lifecycle 4
         steps.append((f"close #{p['number']} ({p['title']}): all sub-issues closed",
