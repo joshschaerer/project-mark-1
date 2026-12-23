@@ -31,9 +31,15 @@ def workflow_list(key: str) -> list[str]:
 TYPES = workflow_list("types")
 
 
-def branch_pattern(number: int) -> str:
-    """<type>/<number>-<topic>, with the types and topic form of pr-checks.yml."""
-    return rf"(?:{'|'.join(TYPES)})/{number}-[a-z0-9]+(?:-[a-z0-9]+)*"
+# GitHub's keywords that close an issue from a PR body
+CLOSING = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
+
+
+def branch_pattern(number: int | None = None) -> str:
+    """<type>/<number>-<topic>, with the types and topic form of pr-checks.yml. Without a number, any number is
+    matched as group 1."""
+    issue = r"(\d+)" if number is None else number
+    return rf"(?:{'|'.join(TYPES)})/{issue}-[a-z0-9]+(?:-[a-z0-9]+)*"
 
 
 def run(*cmd: str, check: bool = True, input: str | None = None) -> str:
@@ -57,33 +63,47 @@ def board_fields() -> list[dict]:
     return [f for f in api(f"{PROJECT}/fields") if f["data_type"] == "single_select"]
 
 
-def board_items(fields: list[dict]) -> dict[int, dict]:
-    """Issue number to board item, with the values of the given fields by name."""
+def board_items(fields: list[dict], content_type: str = "Issue") -> dict[int, dict]:
+    """Issue (or PullRequest) number to board item, with the values of the given fields by name."""
     ids = ",".join(str(f["id"]) for f in fields)
     items = {}
     for page in api(f"{PROJECT}/items?per_page=100&fields={ids}", "--paginate", "--slurp"):
         for entry in page:
             content = entry.get("content") or {}
-            # the board is a user project: skip issues of other repositories with the same number
-            if entry.get("content_type") == "Issue" and content.get("repository_url", "").endswith(f"/repos/{REPO}"):
+            # the board is a user project: skip items of other repositories with the same number
+            # (url: .../repos/<owner>/<repo>/{issues|pulls}/<n>)
+            if entry.get("content_type") == content_type \
+                    and content.get("url", "").rsplit("/", 2)[0].endswith(f"/repos/{REPO}"):
                 values = {f["name"]: ((f.get("value") or {}).get("name") or {}).get("raw")
                           for f in entry.get("fields", [])}
                 items[content["number"]] = {"id": entry["id"], "fields": values}
     return items
 
 
+def status_step(fields: list[dict], item_id: int, name: str) -> tuple[list[str], str]:
+    """The command and stdin that set a board item's Status to `name`."""
+    status = next(f for f in fields if f["name"] == "Status")
+    option = next(o["id"] for o in status["options"] if o["name"]["raw"] == name)
+    body = json.dumps({"fields": [{"id": status["id"], "value": option}]})
+    return ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item_id}", "--input", "-"], body
+
+
+def parent(number: int) -> dict | None:
+    proc = subprocess.run(["gh", "api", f"repos/{REPO}/issues/{number}/parent"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        if "(HTTP 404)" in proc.stderr:  # no parent: the top of the chain
+            return None
+        sys.exit(f"FAIL parent of #{number}: {proc.stderr.strip()}")
+    return json.loads(proc.stdout)
+
+
 def parents(number: int) -> list[dict]:
     """Parent story, then epic (closest first)."""
     chain = []
-    while True:
-        proc = subprocess.run(["gh", "api", f"repos/{REPO}/issues/{number}/parent"], capture_output=True, text=True)
-        if proc.returncode != 0:
-            if "(HTTP 404)" in proc.stderr:  # no parent: the top of the chain
-                return chain
-            sys.exit(f"FAIL parent of #{number}: {proc.stderr.strip()}")
-        parent = json.loads(proc.stdout)
-        chain.append(parent)
-        number = parent["number"]
+    while (up := parent(number)) is not None:
+        chain.append(up)
+        number = up["number"]
+    return chain
 
 
 def merged_pr(branch: str) -> bool:
@@ -126,7 +146,7 @@ def open_issue(number: int) -> dict:
 def closing_prs(number: int) -> list[dict]:
     """PRs of this repo that close the issue (`Closes #n`, from its timeline). Merged ones mean earlier work on it;
     `Part of` and `Follow-up` mentions don't count."""
-    closes = re.compile(rf"^\s*(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #{number}\b", re.I | re.M)
+    closes = re.compile(rf"^\s*{CLOSING} #{number}\b", re.I | re.M)
     prs = {}
     for page in api(f"repos/{REPO}/issues/{number}/timeline?per_page=100", "--paginate", "--slurp"):
         for event in page:
@@ -223,8 +243,6 @@ def start(number: int, branch: str, dry_run: bool) -> None:
     # Later statuses stay: a resumed issue in review stays In review (Lifecycle 3).
     fields = board_fields()
     items = board_items(fields)
-    status = next(f for f in fields if f["name"] == "Status")
-    in_progress = next(o["id"] for o in status["options"] if o["name"]["raw"] == "In progress")
     for n in [number] + [p["number"] for p in parents(number) if p["state"] == "open"]:
         item = items.get(n)
         if item is None:
@@ -232,9 +250,7 @@ def start(number: int, branch: str, dry_run: bool) -> None:
             continue
         current = item["fields"].get("Status")
         if current in MOVE_FROM:
-            body = json.dumps({"fields": [{"id": status["id"], "value": in_progress}]})
-            steps.append((f"#{n}: {current} -> In progress",
-                          ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-"], body))
+            steps.append((f"#{n}: {current} -> In progress", *status_step(fields, item["id"], "In progress")))
 
     for label, cmd, stdin in steps:
         if not dry_run:

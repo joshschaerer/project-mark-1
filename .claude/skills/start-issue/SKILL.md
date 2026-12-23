@@ -45,7 +45,8 @@ python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
    - Size L, or the approach isn't obvious: use plan mode. Once the user approves the plan, post it as a comment on
      the issue (`gh issue comment <n> --body-file <file>`), so a later session can resume from it.
    - Size S or M: state the approach in a few lines and start.
-6. Work in small commits (git.md). Build with `/ue-build` after C++ changes and test with `/ue-test`. Before every push,
-   run `/pre-push`.
+6. Work in small commits (git.md). Build with `/ue-build` after C++ changes and test with `/ue-test`. When the work is
+   done, ask the user to run `/open-pr` (only they can start it). It runs `/pre-push`, pushes and opens the PR; later
+   fixes are pushed with its steps too.
 
 Work found along the way that's out of scope becomes a new issue under the same parent (issues.md: ask first).

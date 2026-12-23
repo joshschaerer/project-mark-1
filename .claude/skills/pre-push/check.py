@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Replay the required PR checks from .github/workflows/pr-checks.yml locally.
 
-Usage: python3 .claude/skills/pre-push/check.py [--title TITLE] [--body-file FILE]
+Usage: python3 .claude/skills/pre-push/check.py [--title TITLE] [--body-file FILE] [--ignore-pr]
 
 If the current branch has an open PR, its title, body, labels, milestone and assignees are checked.
 --title and --body-file override the PR's values (use them before the PR exists).
+--ignore-pr skips the open PR's labels, milestone and assignees (open-pr sets them from the issues).
 Exit code 0 when every check passes, 1 otherwise.
 """
 import argparse
@@ -96,15 +97,26 @@ def check_title(title):
     return errors
 
 
-def check_references(body):
+def section(body, heading):
+    """The text of `## heading` up to the next heading, without comments; None if missing."""
     clean = re.sub(r"<!--[\s\S]*?-->", "", body)
-    parts = re.split(r"^## References\s*$", clean, maxsplit=1, flags=re.M)
-    if len(parts) < 2:
-        return ["Missing a `## References` section."]
-    refs = re.split(r"^## ", parts[1], flags=re.M)[0]
-    if re.search(r"^(Closes|Part of|Follow-up:?) #\d+\s*$", refs, re.M | re.I) or re.search(r"^none\s*$", refs, re.M | re.I):
-        return []
-    return ["References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`)."]
+    parts = re.split(rf"^## {heading}\s*$", clean, maxsplit=1, flags=re.M)
+    return re.split(r"^## ", parts[1], flags=re.M)[0] if len(parts) == 2 else None
+
+
+def check_body(body):
+    errors = []
+    testing = section(body, "Testing")
+    if testing is None:
+        errors.append("Missing a `## Testing` section.")
+    elif not re.search(r"^\s*```|!\[[^\]]*\]\(|<img\s", testing, re.M):
+        errors.append("Testing needs evidence: commands with their output in a ``` block, or screenshots.")
+    refs = section(body, "References")
+    if refs is None:
+        errors.append("Missing a `## References` section.")
+    elif not (re.search(r"^(Closes|Part of|Follow-up:?) #\d+\s*$", refs, re.M | re.I) or re.search(r"^none\s*$", refs, re.M | re.I)):
+        errors.append("References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`).")
+    return errors
 
 
 def check_metadata(branch, pr, body):
@@ -112,9 +124,9 @@ def check_metadata(branch, pr, body):
     if not re.fullmatch(rf"({'|'.join(TYPES)})/(\d+-)?[a-z0-9]+(-[a-z0-9]+)*", branch):
         errors.append(f"Branch `{branch}` must be named `<type>/<issue#>-<topic>` (issue number optional for housekeeping).")
     if body is None:
-        errors.append("No PR yet: pass --body-file <file> to check the References section.")
+        errors.append("No PR yet: pass --body-file <file> to check the Testing and References sections.")
     else:
-        errors += check_references(body)
+        errors += check_body(body)
     if pr is None:
         return errors, "labels, milestone and assignee are checked once the PR exists"
     labels = [label["name"] for label in pr["labels"]]
@@ -196,6 +208,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--title", help="PR title (overrides the open PR's)")
     parser.add_argument("--body-file", type=Path, help="PR description file (overrides the open PR's)")
+    parser.add_argument("--ignore-pr", action="store_true", help="check as if no PR were open")
     args = parser.parse_args()
 
     branch = run("git", "branch", "--show-current").stdout.strip()
@@ -204,7 +217,7 @@ def main():
     if run("git", "status", "--porcelain", "--untracked-files=no").stdout.strip():
         sys.exit("Commit or stash your changes first: the checks run on what will be pushed.")
 
-    pr = current_pr()
+    pr = None if args.ignore_pr else current_pr()
     title = args.title if args.title is not None else (pr["title"] if pr else None)
     body = (START_DIR / args.body_file).read_text() if args.body_file else (pr["body"] if pr else None)
 
