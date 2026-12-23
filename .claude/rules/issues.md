@@ -52,6 +52,7 @@ Labels only carry what has no built-in field. Never create labels for type, stat
    `/open-pr` does both (the board's "Pull request linked to issue" workflow may move the issues first).
    When it merges, both move to **Done**.
 4. When the last task of a story closes, close the story. When the last story of an epic closes, close the epic.
+   `/finish-pr` does both after the merge (and step 3's **Done**).
 5. Work discovered along the way becomes a new issue under the same parent, referenced as `Follow-up: #n` in the PR.
 
 ## Asking first
