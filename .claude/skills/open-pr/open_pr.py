@@ -158,7 +158,11 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
         steps.append((f"create PR: labels {meta['labels']}, milestone {milestone}, project {BOARD}", create_))
     for label, cmd in steps:
         if not dry_run:
-            gh.run(*cmd)
+            out = gh.run(*cmd)
+            if cmd[:3] == ["gh", "pr", "create"]:
+                # gh prints the new PR's URL; `gh pr list` may not list the PR yet
+                url = out.splitlines()[-1].strip()
+                pr = {"number": int(url.rstrip("/").rsplit("/", 1)[1]), "url": url}
         print(f"{'would' if dry_run else 'ok  '} {label}")
 
     # board (issues.md Lifecycle 3): the PR and its issues go In review
@@ -166,7 +170,6 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
         print(f"would {'PR #' + str(pr['number']) if pr else 'the new PR'} and "
               f"{', '.join(f'#{n}' for n in numbers)} -> {REVIEW} (unless already)")
         return
-    pr = open_pr(branch)
     fields = gh.board_fields()
     issues = gh.board_items(fields)
     # a new PR shows up in the board's item list a few seconds after `gh pr create --project`
