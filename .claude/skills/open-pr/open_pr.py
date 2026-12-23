@@ -185,6 +185,18 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
             cmd, stdin = gh.status_step(fields, item["id"], REVIEW)
             gh.run(*cmd, input=stdin)
             print(f"ok   {name}: {item['fields'].get('Status')} -> {REVIEW}")
+    if pr_item is not None and pr_item["fields"].get("Status") != REVIEW:
+        # the board's "Item added to project" workflow may set its default Status after us: check, set it again
+        for _ in range(3):
+            time.sleep(5)
+            status = gh.board_items(fields, "PullRequest")[pr["number"]]["fields"].get("Status")
+            if status == REVIEW:
+                break
+            cmd, stdin = gh.status_step(fields, pr_item["id"], REVIEW)
+            gh.run(*cmd, input=stdin)
+            print(f"ok   PR #{pr['number']}: {status} -> {REVIEW} (reset by a board workflow)")
+        else:
+            sys.exit(f"FAIL board: PR #{pr['number']} doesn't stay {REVIEW}. Check the board's workflows.")
     print(f"url  {pr['url']}")
     if pr_item is None:  # the PR must reach In review (issues.md Lifecycle 3); issues off the board only warn
         sys.exit(f"FAIL board: PR #{pr['number']} is not on the board yet. Run `create` again to set its status.")
