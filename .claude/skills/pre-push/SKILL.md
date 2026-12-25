@@ -46,9 +46,9 @@ Keep a tally: rounds, findings fixed, findings dismissed. Out-of-scope fixes (gi
 proposed follow-up issues aren't made during the loop; list them for the push question.
 
 ## 4. Push
-Push only once the checks pass and the last round was clean. Ask first, as git.md requires, and say whether the
-branch is ready ("review clean, ready to push", or what is still open and why), together with any out-of-scope fixes
-and follow-up issues to create. Push with `/open-pr`, also for later pushes: it pushes, creates the PR or keeps the
+Push only once the checks pass and the last round was clean. If nothing is open, `/open-pr` pushes without asking
+(its step 4). Otherwise ask first and say what is still open and why, together with any out-of-scope fixes and
+follow-up issues to create. Push with `/open-pr`, also for later pushes: it pushes, creates the PR or keeps the
 open PR's metadata in sync with the issues, and runs the public review from git.md "Code review". Only the user can
 start it: if it isn't loaded in this session yet, ask them to run `/open-pr`; otherwise follow its steps. The review's
 summary comment starts with the tally, e.g. `Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
