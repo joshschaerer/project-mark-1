@@ -48,17 +48,14 @@ def pr_issues(closes: list[int]) -> tuple[str, list[int]]:
     return branch, None
 
 
-LESSONS = re.compile(rf"{re.escape(gh.LESSONS_PREFIX)}(\d+)")
-
-
 def ticketless(branch: str, labels: list[str], milestone: str | None) -> dict:
     """A ticketless PR's metadata: labels and milestone as passed, References `none` (and `Lessons from #n`)."""
-    lessons = LESSONS.fullmatch(branch)
+    lessons = gh.lessons_pr(branch)
     return {
         "issues": [], "parents": [],
         "labels": sorted(set(labels)),
         "milestones": [milestone or ""],
-        "references": ["none"] + ([f"Lessons from #{lessons.group(1)}"] if lessons else []),
+        "references": ["none"] + ([f"Lessons from #{lessons}"] if lessons else []),
     }
 
 

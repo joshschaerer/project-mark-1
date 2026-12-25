@@ -55,6 +55,7 @@ jobs:
     env:
       # The only files a ticketless PR (References `none`) may change; a trailing / means the folder.
       # Keep in sync with "Ticketless PRs" in .claude/rules/git.md (pre-push/check.py reads this list).
+      # A PR could edit this list (or any check) for itself: the code-review gate catches that, as for every check here.
       WORKFLOW_FILES: |
         .claude/
         .github/

@@ -140,7 +140,7 @@ def info(number: int | None) -> None:
         "uncommitted_changes": gh.uncommitted_changes(),
         "review": review(pr),
         # step 3: a lessons PR proposes no lessons of its own
-        "lessons": {"skip": pr["headRefName"].startswith(gh.LESSONS_PREFIX),
+        "lessons": {"skip": gh.lessons_pr(pr["headRefName"]) is not None,
                     "branch": f"{gh.LESSONS_PREFIX}{pr['number']}",
                     "comment_on": issues},
     }

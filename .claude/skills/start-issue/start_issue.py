@@ -35,8 +35,16 @@ def workflow_list(key: str) -> list[str]:
 TYPES = workflow_list("types")
 
 
-# GitHub's keywords that close an issue from a PR body
 LESSONS_PREFIX = "chore/lessons-pr"  # + the merged PR's number: a lessons-learned PR (git.md "Ticketless PRs")
+
+
+def lessons_pr(branch: str) -> int | None:
+    """The merged PR whose lessons a `chore/lessons-pr<n>` branch applies; None for any other branch."""
+    match = re.fullmatch(rf"{re.escape(LESSONS_PREFIX)}(\d+)", branch)
+    return int(match.group(1)) if match else None
+
+
+# GitHub's keywords that close an issue from a PR body
 CLOSING = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
 
 
