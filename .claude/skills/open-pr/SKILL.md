@@ -39,7 +39,9 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
    tally.
 
 Later pushes (fixes from review) go through this skill too: run `/pre-push`, update the description, then run `create`
-again as in step 4. It pushes and keeps the metadata in sync. Then review again (git.md). The invocation covers this
-PR's later fix pushes in the same session too; each one restarts the review, so no push skips it.
+again as in step 4. It pushes and keeps the metadata in sync (labels go on the issues, git.md "Pull requests").
+Then review again (git.md). The invocation covers this PR's later fix pushes in the same session too; each one
+restarts the review, so no push skips it. Open items for these pushes also include the user's unresolved review
+threads and follow-up issues proposed in the public review.
 
 After the user merges the PR, they run `/finish-pr`.
