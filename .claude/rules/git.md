@@ -94,6 +94,5 @@ Public review:
 
 ## Permissions
 - Ask before committing, pushing, creating or merging PRs, or creating repositories.
-- Exception: a workflow skill the user invokes (`/open-pr` with its `/pre-push`, `/finish-pr`) covers the commits,
-  pushes, PRs and issue changes its own steps make. It still stops where its steps say to ask. Other commits, pushes
-  and PRs need an OK.
+- Exception: a workflow skill the user invokes (e.g. `/open-pr`, `/finish-pr`) covers the commits, pushes and PRs
+  its steps make without asking.

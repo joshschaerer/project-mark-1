@@ -33,10 +33,8 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
    - References: the lines from `info`, plus `Follow-up: #n` for new issues found along the way.
    - Title: `type(scope): summary`, the type usually `title_type` from `info`, the scope from the `area:*` label.
 3. Run `/pre-push` with this title and description. Its push step is this skill's step 4.
-4. Invoking this skill is the approval to push and open the PR (git.md "Permissions"). If `/pre-push` ended clean
-   with nothing open, run `create` directly. Otherwise stop and ask, with the pre-push result and the
-   `create --dry-run` output: open items are findings that need a design or scope decision, a review loop that didn't
-   converge, out-of-scope fixes and follow-up issues to create.
+4. If `/pre-push` left no open items (its step 4), run `create`: invoking this skill approves the push (git.md
+   "Permissions"). Otherwise ask, with the pre-push result and the `create --dry-run` output.
 5. Run the public review from git.md "Code review" on the new PR, starting the summary comment with the pre-push
    tally.
 
