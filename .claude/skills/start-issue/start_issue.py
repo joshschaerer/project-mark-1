@@ -297,6 +297,18 @@ def board(number: int, pairs: list[str], dry_run: bool) -> None:
     if todo and not dry_run:
         cmd, stdin = fields_step(item["id"], [change for _, _, change in todo])
         run(*cmd, input=stdin)
+        # the board's "Item added to project" workflow may set its default Status after us (as in open_pr.py):
+        # check, and set the fields again
+        for _ in range(3):
+            time.sleep(5)
+            now = (board_items(fields).get(number) or board_items(fields, "PullRequest").get(number))["fields"]
+            if all(now.get(name) == value for name, value, _ in todo):
+                break
+            run(*cmd, input=stdin)
+            print(f"ok   #{number} set again (reset by a board workflow)")
+        else:
+            sys.exit(f"FAIL board: #{number} doesn't keep {', '.join(f'{n}={v}' for n, v, _ in todo)}. Check the "
+                     f"board's workflows.")
     for name, value in wanted.items():
         current = item["fields"].get(name)
         if current == value:
