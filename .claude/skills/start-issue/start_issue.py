@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Homebrew's gh and git-lfs; also set for the agent's shell by the SessionStart hook in .claude/settings.json, kept
@@ -276,14 +277,21 @@ def start(number: int, branch: str, dry_run: bool) -> None:
 
 
 def board(number: int, pairs: list[str], dry_run: bool) -> None:
-    """Set single-select board fields of an issue, e.g. Status=Ready Priority=P1 Size=S (issues.md "Fields").
+    """Set single-select board fields of an issue or PR, e.g. Status=Ready Priority=P1 Size=S (issues.md "Fields").
     Checks every field and value first, so a typo changes nothing, then sets them in one request."""
     fields = board_fields()
-    item = board_items(fields).get(number)
-    if item is None:
-        sys.exit(f"FAIL #{number} is not on the board. Create it with --project \"Project Mark 1\".")
     wanted = dict(pair.partition("=")[::2] for pair in pairs)
     changes = [field_change(fields, name, value) for name, value in wanted.items()]  # validates all first
+    # issues and PRs share one number sequence; a new item shows up in the list a few seconds after creation
+    for attempt in range(6):
+        if attempt:
+            time.sleep(5)
+        item = board_items(fields).get(number) or board_items(fields, "PullRequest").get(number)
+        if item is not None:
+            break
+    else:
+        sys.exit(f"FAIL #{number} is not on the board after 25 s. Check that it was created with --project "
+                 f"\"Project Mark 1\" (gh issue view {number} --json projectItems).")
     todo = [(name, value, change) for (name, value), change in zip(wanted.items(), changes)
             if item["fields"].get(name) != value]
     if todo and not dry_run:
