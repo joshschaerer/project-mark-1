@@ -52,6 +52,20 @@ jobs:
   metadata:
     name: PR metadata
     runs-on: ubuntu-latest
+    env:
+      # The only files a ticketless PR (References `none`) may change; a trailing / means the folder.
+      # Keep in sync with "Ticketless PRs" in .claude/rules/git.md (pre-push/check.py reads this list).
+      # A PR could edit this list (or any check) for itself: the code-review gate catches that, as for every check here.
+      WORKFLOW_FILES: |
+        .claude/
+        .github/
+        CLAUDE.md
+        README.md
+        docs/
+        .gitignore
+        .gitattributes
+        .clang-format
+        .mcp.json
     steps:
       - uses: actions/github-script@v7
         with:
@@ -84,15 +98,41 @@ jobs:
               errors.push('Missing a `## Testing` section.');
             else if (!/^\s*```|!\[[^\]]*\]\(|<img\s/m.test(testing))
               errors.push('Testing needs evidence: commands with their output in a ``` block, or screenshots.');
+            const branch = pr.head.ref;
+            const branchMatch = branch.match(/^(feat|fix|refactor|content|tune|test|docs|chore)\/(?:(\d+)-)?[a-z0-9]+(-[a-z0-9]+)*$/);
+            if (!branchMatch)
+              errors.push(`Branch \`${branch}\` must be named \`<type>/<issue#>-<topic>\` (issue number optional for ticketless PRs).`);
+
             const refs = section('References');
             if (refs === undefined)
               errors.push('Missing a `## References` section.');
-            else if (!/^(Closes|Part of|Follow-up:?) #\d+\s*$/mi.test(refs) && !/^none\s*$/mi.test(refs))
-              errors.push('References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`).');
-
-            const branch = pr.head.ref;
-            if (!/^(feat|fix|refactor|content|tune|test|docs|chore)\/(\d+-)?[a-z0-9]+(-[a-z0-9]+)*$/.test(branch))
-              errors.push(`Branch \`${branch}\` must be named \`<type>/<issue#>-<topic>\` (issue number optional for housekeeping).`);
+            else {
+              const issueRefs = [...refs.matchAll(/^(?:Closes|Part of) #(\d+)\s*$/gmi)].map(m => m[1]);
+              const ticketless = /^none\s*$/mi.test(refs);
+              if (!issueRefs.length && !ticketless && !/^Follow-up:? #\d+\s*$/mi.test(refs))
+                errors.push('References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`).');
+              else {
+                // Ticketless PRs: .claude/rules/git.md
+                const issue = branchMatch && branchMatch[2];
+                if (issue && !issueRefs.includes(issue))
+                  errors.push(`Branch \`${branch}\` is for issue #${issue}: References need \`Closes #${issue}\` or \`Part of #${issue}\`.`);
+                if (branchMatch && !issue && !ticketless)
+                  errors.push(`Branch \`${branch}\` has no issue number, so the PR is ticketless: References need \`none\`.`);
+                if (ticketless && issueRefs.length)
+                  errors.push('`none` in References goes only with `Follow-up: #n` lines, not with `Closes` or `Part of`.');
+                if (ticketless) {
+                  const allowed = process.env.WORKFLOW_FILES.split(/\s+/).filter(Boolean);
+                  const isWorkflow = f => allowed.some(a => a.endsWith('/') ? f.startsWith(a) : f === a);
+                  const files = await github.paginate(github.rest.pulls.listFiles, {
+                    ...context.repo, pull_number: pr.number, per_page: 100,
+                  });
+                  const outside = [...new Set(files.flatMap(f => [f.filename, f.previous_filename]).filter(Boolean))]
+                    .filter(f => !isWorkflow(f)).sort();
+                  if (outside.length)
+                    errors.push(`A ticketless PR (References \`none\`) may change workflow files only, but this one changes: ${outside.slice(0, 10).join(', ')}${outside.length > 10 ? ', …' : ''}. Open an issue for it (.claude/rules/git.md "Ticketless PRs").`);
+                }
+              }
+            }
 
             if (errors.length) {
               errors.forEach(e => core.error(e));

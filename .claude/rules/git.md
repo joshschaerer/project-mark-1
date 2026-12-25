@@ -3,7 +3,7 @@
 ## Branches
 - Never commit directly to `main`. Every change goes on a feature branch and is merged with a squash-merged pull request.
 - Branch names are `<type>/<issue#>-<short-topic>`, e.g. `feat/12-player-dash`, `fix/20-door-pathing`.
-  Use `<type>/<short-topic>` only for housekeeping that has no issue.
+  Use `<type>/<short-topic>` only for a ticketless PR (see "Ticketless PRs").
 - Before committing, check the current branch. If it is `main`, create a branch first.
 
 ## Commit messages
@@ -41,21 +41,41 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 - The description follows `.github/pull_request_template.md`. In its References section, link issues one per line:
   `Closes #n` (closes on merge, one line per issue), `Part of #n` (links the story or epic without closing it),
   `Follow-up: #n` (new work found along the way).
-  A housekeeping PR without an issue writes `none` there.
+  An issue branch (`<type>/<n>-<topic>`) must reference `#n` there with `Closes` or `Part of`. A ticketless PR writes
+  `none` (see "Ticketless PRs").
   Its Testing section shows evidence: commands with their output in a ``` block, or screenshots (checked by CI).
 - Open PRs with `/open-pr`, which copies the metadata below from the issues.
 - A PR mirrors the issues it closes:
   - Labels: the same `area:*`, `discipline:*` and flag labels. If it closes several issues, use the union.
   - Milestone: the same milestone (`gh pr create --milestone <name>`).
   - Project: always "Project Mark 1", Status `In review` (`gh pr create --project "Project Mark 1"`; `/open-pr` sets
-    the Status, for a housekeeping PR run `start_issue.py board <pr#> "Status=In review"`).
+    the Status).
   - Assignee: `@me` (`gh pr create --assignee @me`).
-  - A PR without an issue (housekeeping) still gets labels, milestone, project and assignee, chosen as for an issue.
+  - A ticketless PR still gets labels, milestone, project and assignee, chosen as for an issue.
 - Required checks: PR title, PR metadata, Repo hygiene, C++ format (`.github/workflows/pr-checks.yml`) and
-  `code-review` (a commit status, see below). When changing types,
-  scopes or label groups, update that workflow too.
+  `code-review` (a commit status, see below). When changing types, scopes, label groups or the workflow file list,
+  update that workflow too.
 - Reviewers: none. The review is done with `/code-review` (see "Code review" below).
 - The squash-merge commit message is the PR title only.
+
+## Ticketless PRs
+A PR may skip the issue only if all three hold:
+- it changes workflow files only: `.claude/`, `.github/`, `CLAUDE.md`, `README.md`, `docs/`, `.gitignore`,
+  `.gitattributes`, `.clang-format`, `.mcp.json` (the list lives in `WORKFLOW_FILES` in `pr-checks.yml`).
+  `Source/`, `Content/`, `Config/` and `Mark_1.uproject` always need an issue;
+- it needs no decision from the user;
+- it fits in one session and one PR.
+
+Its branch is `chore/<topic>` (or another type), its References are `none` plus any `Follow-up: #n` lines, and no
+`Closes` or `Part of` lines. CI fails a branch without an issue number whose References lack `none`, and a `none` PR
+that touches files outside the list. Open it with `/open-pr`, which
+stops when the change no longer meets the rule; then propose an issue (issues.md "Asking first") and move the work to
+its branch.
+
+A lessons-learned PR (`/finish-pr` step 3) is a ticketless PR named after the merged PR whose review the lessons come
+from: branch `chore/lessons-pr<pr#>`, title `chore(<scope>): apply lessons from #<pr#>`, and References `none`,
+`Lessons from #<pr#>` and a `Follow-up: #n` per issue created with it. The number goes after the topic, since a
+leading `<n>-` reads as an issue branch.
 
 ## Code review
 Every PR needs a `code-review` commit status on its head commit before it can merge. A new push removes it.
@@ -99,4 +119,5 @@ Public review:
 - Exception: invoking `/open-pr` approves what its steps do for that branch's PR in this session: the commits
   (`/pre-push` and review fixes), the pushes, and creating or updating the PR. It still asks when `/pre-push` reports
   open items, or after 3 pushes without a clean public review (no confirmed `important` findings). Invoking `/finish-pr`
-  approves its `finish` step. Everything else, including `/finish-pr`'s housekeeping PR, needs an OK.
+  approves its `finish` step, and the user's answer to its lessons-learned proposal approves what they chose: the
+  issues, the commits, and pushing and opening the lessons PR with `/open-pr`'s steps. Everything else needs an OK.

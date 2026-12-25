@@ -13,6 +13,7 @@
 
 ## References
 <!-- One per line. "Closes" closes on merge; "Part of" only links; "Follow-up" for new work found along the way.
-     Design docs or decisions can be linked here too. Housekeeping PRs without an issue write "none". -->
+     Design docs or decisions can be linked here too. Ticketless PRs (git.md) write "none",
+     plus any "Follow-up" lines. -->
 Closes #
 Part of #
