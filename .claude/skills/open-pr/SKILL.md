@@ -40,8 +40,8 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
    tally.
 
 Later pushes (fixes from review) go through this skill too: run `/pre-push`, update the description (starting from the
-PR's current body, `gh pr view --json body`, to keep edits made on GitHub), run `create` as in step 4, then review again
-(git.md). `create` keeps the metadata in sync (labels go on the issues, git.md "Pull requests"). For these pushes, the
-user's review threads that the push doesn't address are open items too.
+PR's current body, `gh pr view --json body`, to keep edits made on GitHub), run `create --dry-run`, then `create` as in
+step 4, then review again (git.md). For these pushes, the labels the dry-run would remove and the user's review threads
+that the push doesn't address are open items too.
 
 After the user merges the PR, they run `/finish-pr`.
