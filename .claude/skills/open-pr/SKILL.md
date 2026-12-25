@@ -12,20 +12,22 @@ and assignee come from those issues (git.md "Pull requests"). The script copies 
 
 ```
 python3 .claude/skills/open-pr/open_pr.py info [--closes <n> ...]
-python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <file> [--closes <n> ...] [--dry-run]
+python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <file> [--closes <n> ...] [--dry-run] \
+  [--remove-labels]
 ```
 - `info` prints the issues, the labels and milestone the PR gets, the References lines (`Closes #n`, `Part of` the
   closest parent), the commits ahead of main, the branch's state on origin, the open PR if any, and the PR template.
 - `create` checks everything before it changes anything: open issues with one milestone and `area:*`/`discipline:*`
-  labels, the References lines, the branch not behind origin, and the pre-push checks (`pre-push/check.py`, which
-  also requires evidence in Testing: a ``` block or a screenshot, as CI does). Then it pushes, creates the PR on
-  the board (or updates the open one, removing labels the issues don't have), and moves the PR and its issues to
-  In review.
+  labels, the References lines, the branch not behind origin, the pre-push checks (`pre-push/check.py`, which also
+  requires evidence in Testing: a ``` block or a screenshot, as CI does), and that an open PR has no labels its issues
+  lack (it fails unless `--remove-labels` is passed; ask the user first). Then it pushes, creates the PR on the board
+  (or updates the open one), and moves the PR and its issues to In review.
 - Housekeeping PRs without an issue are opened by hand as git.md describes.
 
 ## Steps
 1. Run `info`. Stop if there are uncommitted changes, or the work doesn't meet the issue's acceptance criteria yet.
-2. Write the description to a file outside the repo (e.g. `$TMPDIR/pr-<n>.md`), following the template:
+2. Write the description to a file outside the repo (e.g. `$TMPDIR/pr-<n>.md`), following the template. If `info`
+   shows an open PR, start from its current body (`gh pr view --json body`) to keep edits made on GitHub:
    - What, Why, How: from the issue and the commits.
    - Testing: the evidence. Commands run with their output in a ``` block, trimmed to the lines that show the result
      (for example the `/ue-test` summary). Screenshots for editor or PIE checks: ask the user for them if needed.
@@ -33,12 +35,14 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
    - References: the lines from `info`, plus `Follow-up: #n` for new issues found along the way.
    - Title: `type(scope): summary`, the type usually `title_type` from `info`, the scope from the `area:*` label.
 3. Run `/pre-push` with this title and description. Its push step is this skill's step 4.
-4. Run `create --dry-run`, then ask the user to push and open the PR, with the pre-push result and the dry-run
-   output. Then run `create`.
+4. Run `create`; invoking this skill approves it (git.md "Permissions"). Ask first instead, with the pre-push result and
+   the `create --dry-run` output, if `/pre-push` reported open items (its step 4) or this would be the 4th push without
+   a clean public review.
 5. Run the public review from git.md "Code review" on the new PR, starting the summary comment with the pre-push
    tally.
 
-Later pushes (fixes from review) go through this skill too: run `/pre-push`, update the description, ask, then run
-`create` again. It pushes and keeps the metadata in sync. Then review again (git.md).
+Later pushes (fixes from review) go through this skill too: run `/pre-push`, update the description (step 2), run
+`create` as in step 4, then review again (git.md). For these pushes, the user's review threads that the push doesn't
+address are open items too.
 
 After the user merges the PR, they run `/finish-pr`.
