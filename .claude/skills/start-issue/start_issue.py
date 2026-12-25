@@ -2,6 +2,7 @@
 """Usage:
   python3 .claude/skills/start-issue/start_issue.py info <n>
   python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
+  python3 .claude/skills/start-issue/start_issue.py board <n> <Field>=<value> ... [--dry-run]
 """
 from __future__ import annotations
 
@@ -10,8 +11,11 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+# Homebrew's gh and git-lfs; also set for the agent's shell by the SessionStart hook in .claude/settings.json, kept
+# here for runs outside a Claude session (open_pr.py and finish_pr.py import this file)
 os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
 ROOT = Path(__file__).resolve().parents[3]
 REPO = "joshschaerer/project-mark-1"
@@ -80,12 +84,26 @@ def board_items(fields: list[dict], content_type: str = "Issue") -> dict[int, di
     return items
 
 
+def field_change(fields: list[dict], name: str, value: str) -> dict:
+    """One board field set to an option, as the items API takes it. Fails naming the valid fields or options."""
+    field = next((f for f in fields if f["name"] == name), None)
+    if field is None:
+        sys.exit(f"FAIL field '{name}': not one of {', '.join(f['name'] for f in fields)}.")
+    options = {o["name"]["raw"]: o["id"] for o in field["options"]}
+    if value not in options:
+        sys.exit(f"FAIL {name}={value}: not one of {', '.join(options)}.")
+    return {"id": field["id"], "value": options[value]}
+
+
+def fields_step(item_id: int, changes: list[dict]) -> tuple[list[str], str]:
+    """The command and stdin that apply field changes to a board item in one request."""
+    return (["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item_id}", "--input", "-"],
+            json.dumps({"fields": changes}))
+
+
 def status_step(fields: list[dict], item_id: int, name: str) -> tuple[list[str], str]:
     """The command and stdin that set a board item's Status to `name`."""
-    status = next(f for f in fields if f["name"] == "Status")
-    option = next(o["id"] for o in status["options"] if o["name"]["raw"] == name)
-    body = json.dumps({"fields": [{"id": status["id"], "value": option}]})
-    return ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item_id}", "--input", "-"], body
+    return fields_step(item_id, [field_change(fields, "Status", name)])
 
 
 def parent(number: int) -> dict | None:
@@ -258,15 +276,60 @@ def start(number: int, branch: str, dry_run: bool) -> None:
         print(f"{'would' if dry_run else 'ok  '} {label}")
 
 
+def board(number: int, pairs: list[str], dry_run: bool) -> None:
+    """Set single-select board fields of an issue or PR, e.g. Status=Ready Priority=P1 Size=S (issues.md "Fields").
+    Checks every field and value first, so a typo changes nothing, then sets them in one request."""
+    fields = board_fields()
+    wanted = dict(pair.partition("=")[::2] for pair in pairs)
+    changes = [field_change(fields, name, value) for name, value in wanted.items()]  # validates all first
+    # issues and PRs share one number sequence; a new item shows up in the list a few seconds after creation
+    for attempt in range(6):
+        if attempt:
+            time.sleep(5)
+        item = board_items(fields).get(number) or board_items(fields, "PullRequest").get(number)
+        if item is not None:
+            break
+    else:
+        sys.exit(f"FAIL #{number} is not on the board after 25 s. Check that it was created with --project "
+                 f"\"Project Mark 1\" (gh issue view {number} --json projectItems).")
+    todo = [(name, value, change) for (name, value), change in zip(wanted.items(), changes)
+            if item["fields"].get(name) != value]
+    if todo and not dry_run:
+        cmd, stdin = fields_step(item["id"], [change for _, _, change in todo])
+        run(*cmd, input=stdin)
+        # the board's "Item added to project" workflow may set its default Status after us (as in open_pr.py):
+        # check, and set the fields again
+        for _ in range(3):
+            time.sleep(5)
+            now = (board_items(fields).get(number) or board_items(fields, "PullRequest").get(number))["fields"]
+            if all(now.get(name) == value for name, value, _ in todo):
+                break
+            run(*cmd, input=stdin)
+            print(f"ok   #{number} set again (reset by a board workflow)")
+        else:
+            sys.exit(f"FAIL board: #{number} doesn't keep {', '.join(f'{n}={v}' for n, v, _ in todo)}. Check the "
+                     f"board's workflows.")
+    for name, value in wanted.items():
+        current = item["fields"].get(name)
+        if current == value:
+            print(f"ok   #{number} {name} already {value}")
+        else:
+            print(f"{'would' if dry_run else 'ok  '} #{number} {name}: {current} -> {value}")
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
-    if len(args) in (2, 3) and args[1].lstrip("#").isdigit():
+    dry_run = "--dry-run" in sys.argv
+    if len(args) >= 2 and args[1].lstrip("#").isdigit():
         number = int(args[1].lstrip("#"))
         if args[0] == "info" and len(args) == 2:
             info(number)
             return 0
         if args[0] == "start" and len(args) == 3:
-            start(number, args[2], "--dry-run" in sys.argv)
+            start(number, args[2], dry_run)
+            return 0
+        if args[0] == "board" and len(args) >= 3:
+            board(number, args[2:], dry_run)
             return 0
     sys.exit(__doc__)
 
