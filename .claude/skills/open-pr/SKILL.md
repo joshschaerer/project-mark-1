@@ -33,16 +33,14 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
    - References: the lines from `info`, plus `Follow-up: #n` for new issues found along the way.
    - Title: `type(scope): summary`, the type usually `title_type` from `info`, the scope from the `area:*` label.
 3. Run `/pre-push` with this title and description. Its push step is this skill's step 4.
-4. If `/pre-push` left no open items (its step 4), run `create`: invoking this skill approves the push (git.md
-   "Permissions"). Otherwise ask, with the pre-push result and the `create --dry-run` output.
+4. If `/pre-push` left no open items (its step 4), run `create`; invoking this skill approves it (git.md "Permissions").
+   Otherwise ask, with the pre-push result and the `create --dry-run` output.
 5. Run the public review from git.md "Code review" on the new PR, starting the summary comment with the pre-push
    tally.
 
 Later pushes (fixes from review) go through this skill too: run `/pre-push`, update the description (starting from the
-PR's current body, `gh pr view --json body`, to keep edits made on GitHub), then run `create` again as in step 4. It
-pushes and keeps the metadata in sync (labels go on the issues, git.md "Pull requests"). Then review again (git.md). The
-invocation covers this PR's later fix pushes in the same session too; each one restarts the review, so no push skips it.
-Open items for these pushes also include the user's review threads that the push doesn't address, and follow-up issues
-proposed in the public review.
+PR's current body, `gh pr view --json body`, to keep edits made on GitHub), run `create` as in step 4, then review again
+(git.md). `create` keeps the metadata in sync (labels go on the issues, git.md "Pull requests"). For these pushes, the
+user's review threads that the push doesn't address are open items too.
 
 After the user merges the PR, they run `/finish-pr`.

@@ -94,6 +94,7 @@ Public review:
 
 ## Permissions
 - Ask before committing, pushing, creating or merging PRs, or creating repositories.
-- Exception: invoking `/open-pr` approves the commits and pushes its steps make for its PR (including `/pre-push`
-  and the public review's fixes) and creating or updating that PR; invoking `/finish-pr` approves its `finish` step.
-  Everything else, including `/finish-pr`'s housekeeping PR, still needs an OK.
+- Exception: invoking `/open-pr` approves what its steps do for that branch's PR in this session: the commits
+  (`/pre-push` and review fixes), the pushes, and creating or updating the PR. It still asks when `/pre-push` reports
+  open items, or after 3 pushes without a clean public review. Invoking `/finish-pr` approves its `finish` step.
+  Everything else, including `/finish-pr`'s housekeeping PR, needs an OK.
