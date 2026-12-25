@@ -55,7 +55,7 @@ def ticketless(branch: str, labels: list[str], milestone: str | None) -> dict:
         "issues": [], "parents": [],
         "labels": sorted(set(labels)),
         "milestones": [milestone or ""],
-        "references": ["none"] + ([f"Lessons from #{lessons}"] if lessons else []),
+        "references": ["none"] + ([f"Lessons from #{lessons}"] if lessons is not None else []),
     }
 
 
