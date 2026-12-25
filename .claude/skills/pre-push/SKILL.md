@@ -36,19 +36,21 @@ Review and handle findings as in git.md "Code review". Post nothing to the PR du
    that the next round will review. Prefer the simpler fix.
 3. Commit (one-line messages, see git.md), rerun the checks from step 2, and start the next round.
 
-**Clean:** a round that changed nothing and had no confirmed `important` findings.
+**Clean:** two rounds in a row that each changed nothing and had no confirmed `important` findings. Each review is
+a fresh sample, so one empty round is weak evidence.
 Stop and ask the user, with a recommendation, only when:
 - a finding needs a design or scope decision;
-- the loop doesn't converge: the same findings come back, or fixes keep causing new ones;
+- the loop doesn't converge: the same findings come back (unless git.md "Code review" says to fix them), or fixes keep
+  causing new ones;
 - 8 rounds have passed.
 
 Keep a tally: rounds, findings fixed, findings dismissed. Out-of-scope fixes (git.md "One topic per PR") and
 proposed follow-up issues aren't made during the loop; list them as open items for step 4.
 
 ## 4. Push
-Push only once the checks pass and the last round was clean. Report the open items: what is still undecided and why,
+Push only once the checks pass and the loop is clean. Report the open items: what is still undecided and why,
 out-of-scope fixes and follow-up issues to create; `/open-pr` asks only if there are any. Push with `/open-pr`, also for
 later pushes: it pushes, creates the PR or keeps the open PR's metadata in sync with the issues, and runs the public
 review from git.md "Code review". Only the user can start it: follow its steps if they invoked it for this branch in
 this session, otherwise ask them to run `/open-pr`. Other pushes need an OK (git.md "Permissions"). The review's summary
-comment starts with the tally, e.g. `Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
+comment starts with the tally, e.g. `Pre-review: 3 rounds, 1 finding fixed, 2 dismissed.`
