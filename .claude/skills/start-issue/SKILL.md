@@ -23,9 +23,8 @@ python3 .claude/skills/start-issue/start_issue.py board <n> <Field>=<value> ... 
   as in issues.md Lifecycle 2. It checks everything before changing anything, and refuses a closed issue, uncommitted
   changes on another branch, a second branch next to an unmerged one, reusing a merged branch name, a branch that
   diverged from origin, and names that don't follow git.md.
-- `board` sets the board fields (Status, Priority, Size) of an issue or PR, e.g. for a new issue (issues.md) or a
-  housekeeping PR (git.md). It checks every field and value before changing anything, and waits up to 25 s for a
-  new item to show up on the board.
+- `board` sets the board fields (Status, Priority, Size) of an issue or PR, e.g. for a new issue (issues.md). It
+  checks every field and value before changing anything, and waits up to 25 s for a new item to show up on the board.
 
 ## Steps
 1. Run `info <n>` and read the issue: acceptance criteria ("Done when" or "Acceptance criteria"), notes and parents.
