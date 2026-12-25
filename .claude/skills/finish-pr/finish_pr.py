@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "start-issue"))
 import start_issue as gh  # noqa: E402  (GitHub, board and branch helpers)
 
 DONE = "Done"
+LESSONS_PREFIX = "chore/lessons-pr"  # git.md "Ticketless PRs"
 
 
 def find_pr(number: int | None, current: str) -> dict:
@@ -139,6 +140,10 @@ def info(number: int | None) -> None:
         "current_branch": current,
         "uncommitted_changes": gh.uncommitted_changes(),
         "review": review(pr),
+        # step 3: a lessons PR proposes no lessons of its own
+        "lessons": {"skip": pr["headRefName"].startswith(LESSONS_PREFIX),
+                    "branch": f"{LESSONS_PREFIX}{pr['number']}",
+                    "comment_on": issues},
     }
     print(json.dumps(out, indent=2))
 
