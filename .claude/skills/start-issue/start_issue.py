@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Homebrew's gh and git-lfs; also set for the agent's shell by the SessionStart hook in .claude/settings.json, kept
+# here for runs outside a Claude session (open_pr.py and finish_pr.py import this file)
 os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
 ROOT = Path(__file__).resolve().parents[3]
 REPO = "joshschaerer/project-mark-1"
@@ -81,12 +83,26 @@ def board_items(fields: list[dict], content_type: str = "Issue") -> dict[int, di
     return items
 
 
+def field_change(fields: list[dict], name: str, value: str) -> dict:
+    """One board field set to an option, as the items API takes it. Fails naming the valid fields or options."""
+    field = next((f for f in fields if f["name"] == name), None)
+    if field is None:
+        sys.exit(f"FAIL field '{name}': not one of {', '.join(f['name'] for f in fields)}.")
+    options = {o["name"]["raw"]: o["id"] for o in field["options"]}
+    if value not in options:
+        sys.exit(f"FAIL {name}={value}: not one of {', '.join(options)}.")
+    return {"id": field["id"], "value": options[value]}
+
+
+def fields_step(item_id: int, changes: list[dict]) -> tuple[list[str], str]:
+    """The command and stdin that apply field changes to a board item in one request."""
+    return (["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item_id}", "--input", "-"],
+            json.dumps({"fields": changes}))
+
+
 def status_step(fields: list[dict], item_id: int, name: str) -> tuple[list[str], str]:
     """The command and stdin that set a board item's Status to `name`."""
-    status = next(f for f in fields if f["name"] == "Status")
-    option = next(o["id"] for o in status["options"] if o["name"]["raw"] == name)
-    body = json.dumps({"fields": [{"id": status["id"], "value": option}]})
-    return ["gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item_id}", "--input", "-"], body
+    return fields_step(item_id, [field_change(fields, "Status", name)])
 
 
 def parent(number: int) -> dict | None:
@@ -261,44 +277,39 @@ def start(number: int, branch: str, dry_run: bool) -> None:
 
 def board(number: int, pairs: list[str], dry_run: bool) -> None:
     """Set single-select board fields of an issue, e.g. Status=Ready Priority=P1 Size=S (issues.md "Fields").
-    Checks every field and value first, so a typo changes nothing."""
-    fields = {f["name"]: f for f in board_fields()}
-    item = board_items(list(fields.values())).get(number)
+    Checks every field and value first, so a typo changes nothing, then sets them in one request."""
+    fields = board_fields()
+    item = board_items(fields).get(number)
     if item is None:
         sys.exit(f"FAIL #{number} is not on the board. Create it with --project \"Project Mark 1\".")
-    body = []
-    for pair in pairs:
-        name, _, value = pair.partition("=")
-        field = fields.get(name)
-        if field is None:
-            sys.exit(f"FAIL field '{name}': not one of {', '.join(fields)}.")
-        options = {o["name"]["raw"]: o["id"] for o in field["options"]}
-        if value not in options:
-            sys.exit(f"FAIL {name}={value}: not one of {', '.join(options)}.")
-        body.append((name, value, {"id": field["id"], "value": options[value]}))
-    for name, value, change in body:
+    wanted = dict(pair.partition("=")[::2] for pair in pairs)
+    changes = [field_change(fields, name, value) for name, value in wanted.items()]  # validates all first
+    todo = [(name, value, change) for (name, value), change in zip(wanted.items(), changes)
+            if item["fields"].get(name) != value]
+    if todo and not dry_run:
+        cmd, stdin = fields_step(item["id"], [change for _, _, change in todo])
+        run(*cmd, input=stdin)
+    for name, value in wanted.items():
         current = item["fields"].get(name)
         if current == value:
             print(f"ok   #{number} {name} already {value}")
-            continue
-        if not dry_run:
-            run("gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-",
-                input=json.dumps({"fields": [change]}))
-        print(f"{'would' if dry_run else 'ok  '} #{number} {name}: {current} -> {value}")
+        else:
+            print(f"{'would' if dry_run else 'ok  '} #{number} {name}: {current} -> {value}")
 
 
 def main() -> int:
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
-    if len(args) >= 3 and args[0] == "board" and args[1].lstrip("#").isdigit() and all("=" in a for a in args[2:]):
-        board(int(args[1].lstrip("#")), args[2:], "--dry-run" in sys.argv)
-        return 0
-    if len(args) in (2, 3) and args[1].lstrip("#").isdigit():
+    dry_run = "--dry-run" in sys.argv
+    if len(args) >= 2 and args[1].lstrip("#").isdigit():
         number = int(args[1].lstrip("#"))
         if args[0] == "info" and len(args) == 2:
             info(number)
             return 0
         if args[0] == "start" and len(args) == 3:
-            start(number, args[2], "--dry-run" in sys.argv)
+            start(number, args[2], dry_run)
+            return 0
+        if args[0] == "board" and len(args) >= 3:
+            board(number, args[2:], dry_run)
             return 0
     sys.exit(__doc__)
 

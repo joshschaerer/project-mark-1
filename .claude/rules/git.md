@@ -47,8 +47,8 @@ They match the `area:*` labels. Omit the scope only for project-wide changes.
 - A PR mirrors the issues it closes:
   - Labels: the same `area:*`, `discipline:*` and flag labels. If it closes several issues, use the union.
   - Milestone: the same milestone (`gh pr create --milestone <name>`).
-  - Project: always "Project Mark 1", Status `In review` (`gh pr create --project "Project Mark 1"`, then set Status
-    with `gh project item-edit`).
+  - Project: always "Project Mark 1", Status `In review` (`gh pr create --project "Project Mark 1"`; `/open-pr` sets
+    the Status).
   - Assignee: `@me` (`gh pr create --assignee @me`).
   - A PR without an issue (housekeeping) still gets labels, milestone, project and assignee, chosen as for an issue.
 - Required checks: PR title, PR metadata, Repo hygiene, C++ format (`.github/workflows/pr-checks.yml`) and
