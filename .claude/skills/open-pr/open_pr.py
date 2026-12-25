@@ -2,6 +2,7 @@
 """Usage:
   python3 .claude/skills/open-pr/open_pr.py info [--closes <n> ...]
   python3 .claude/skills/open-pr/open_pr.py create --title <title> --body-file <file> [--closes <n> ...] [--dry-run]
+      [--remove-labels]
 
 The PR closes the issue in the branch name (<type>/<n>-<topic>) plus any --closes issues. Its labels, milestone,
 project and assignee are copied from those issues (git.md "Pull requests"), never typed by hand.
@@ -108,7 +109,7 @@ def info(closes: list[int]) -> None:
     print(json.dumps(out, indent=2))
 
 
-def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> None:
+def create(title: str, body_file: Path, closes: list[int], dry_run: bool, remove_labels: bool) -> None:
     """Checks everything first, then pushes, creates or updates the PR and sets the board."""
     branch, numbers = pr_issues(closes)
     if gh.uncommitted_changes():
@@ -139,6 +140,11 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
         sys.exit(f"FAIL pre-push checks:\n{check.stdout}{check.stderr}")
 
     pr = open_pr(branch)
+    extra = sorted({label["name"] for label in pr["labels"]} - set(meta["labels"])) if pr else []
+    if extra and not remove_labels:
+        # the user may have added them on GitHub: removing them silently would lose e.g. `needs-playtest`
+        sys.exit(f"FAIL labels: PR #{pr['number']} has {extra}, which its issues lack. Add them to the issues, or "
+                 f"ask the user and rerun with --remove-labels.")
     milestone = meta["milestones"][0]
     steps: list[tuple[str, list[str]]] = []
     if ahead:
@@ -148,8 +154,8 @@ def create(title: str, body_file: Path, closes: list[int], dry_run: bool) -> Non
         have = {label["name"] for label in pr["labels"]}
         edit = ["gh", "pr", "edit", str(pr["number"]), *common, "--add-assignee", "@me", "--add-project", BOARD]
         edit += [arg for label in sorted(set(meta["labels"]) - have) for arg in ("--add-label", label)]
-        # mirror the issues: drop labels they don't have
-        edit += [arg for label in sorted(have - set(meta["labels"])) for arg in ("--remove-label", label)]
+        # mirror the issues: drop labels they don't have (only with --remove-labels, checked above)
+        edit += [arg for label in extra for arg in ("--remove-label", label)]
         steps.append((f"update PR #{pr['number']}: labels {meta['labels']}, milestone {milestone}", edit))
     else:
         create_ = ["gh", "pr", "create", *common, "--base", "main", "--head", branch, "--assignee", "@me",
@@ -212,13 +218,14 @@ def main() -> int:
     parser.add_argument("--title")
     parser.add_argument("--body-file", type=Path)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--remove-labels", action="store_true")
     args = parser.parse_args()
     if args.command == "info":
         info(args.closes)
     elif not args.title or not args.body_file:
         sys.exit(__doc__)
     else:
-        create(args.title, args.body_file.resolve(), args.closes, args.dry_run)
+        create(args.title, args.body_file.resolve(), args.closes, args.dry_run, args.remove_labels)
     return 0
 
 
