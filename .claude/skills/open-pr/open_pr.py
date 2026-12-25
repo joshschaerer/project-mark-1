@@ -37,18 +37,18 @@ def pr_issues(closes: list[int]) -> tuple[str, list[int]]:
     """The current branch and the issues its PR closes: the branch's issue first, then --closes. None for a
     ticketless branch (<type>/<topic>)."""
     branch = gh.run("git", "branch", "--show-current")
-    if match := re.fullmatch(gh.branch_pattern(), branch):
-        number = int(match.group(1))
+    if not (match := check.BRANCH.fullmatch(branch)):
+        sys.exit(f"FAIL branch: '{branch}' is neither <type>/<n>-<topic> nor a ticketless <type>/<topic>.")
+    if match.group(2):
+        number = int(match.group(2))
         return branch, [number] + [n for n in dict.fromkeys(closes) if n != number]
-    if check.BRANCH.fullmatch(branch):
-        if closes:
-            sys.exit(f"FAIL branch: '{branch}' is ticketless, so the PR can't close issues. Rename it to "
-                     f"<type>/<n>-<topic> for the issue (git.md \"Ticketless PRs\").")
-        return branch, None
-    sys.exit(f"FAIL branch: '{branch}' is neither <type>/<n>-<topic> nor a ticketless <type>/<topic>.")
+    if closes:
+        sys.exit(f"FAIL branch: '{branch}' is ticketless, so the PR can't close issues. Rename it to "
+                 f"<type>/<n>-<topic> for the issue (git.md \"Ticketless PRs\").")
+    return branch, None
 
 
-LESSONS = re.compile(r"chore/lessons-pr(\d+)")  # git.md "Ticketless PRs"
+LESSONS = re.compile(rf"{re.escape(gh.LESSONS_PREFIX)}(\d+)")
 
 
 def ticketless(branch: str, labels: list[str], milestone: str | None) -> dict:
@@ -60,13 +60,6 @@ def ticketless(branch: str, labels: list[str], milestone: str | None) -> dict:
         "milestones": [milestone or ""],
         "references": ["none"] + ([f"Lessons from #{lessons.group(1)}"] if lessons else []),
     }
-
-
-def outside_workflow_files(branch: str) -> list[str]:
-    """The changed files a ticketless PR may not change; any of them means it needs an issue."""
-    gh.run("git", "fetch", "--quiet", "origin", "main")
-    base = gh.run("git", "merge-base", "origin/main", branch)
-    return sorted({f for f in check.changed_files(base) if not check.is_workflow_file(f)})
 
 
 def metadata(numbers: list[int]) -> dict:
@@ -91,10 +84,9 @@ def check_references(body: str, meta: dict) -> list[str]:
     """The References mirror the issues. The rest of the body (sections, Testing evidence) is checked by
     pre-push/check.py, as in CI."""
     clean = re.sub(r"<!--[\s\S]*?-->", "", body)
-    parts = re.split(r"^## References\s*$", clean, maxsplit=1, flags=re.M)
-    if len(parts) < 2:
+    if (refs := check.section(body, "References")) is None:
         return ["Missing a `## References` section."]
-    lines = {re.sub(r"\s+", " ", line.strip()) for line in re.split(r"^## ", parts[1], flags=re.M)[0].splitlines()}
+    lines = {re.sub(r"\s+", " ", line.strip()) for line in refs.splitlines()}
     errors = [f"References lack: {', '.join(missing)}."] if (
         missing := [r for r in meta["references"] if r not in lines]) else []
     # GitHub closes issues named after a closing keyword anywhere in the body: `#n`, `owner/repo#n` or the issue URL,
@@ -137,13 +129,14 @@ def pr_metadata(closes: list[int], labels: list[str], milestone: str | None) -> 
 
 def info(closes: list[int], labels: list[str], milestone: str | None) -> None:
     branch, numbers, meta = pr_metadata(closes, labels, milestone)
-    remote, ahead, behind = origin_state(branch)
+    remote, ahead, behind = origin_state(branch)  # fetches origin/main too
     out = {
         "branch": branch,
         "title_type": branch.split("/")[0],
         "ticketless": not numbers,
         **meta,
-        **({"outside_workflow_files": outside_workflow_files(branch)} if not numbers else {}),
+        **({"outside_workflow_files": check.outside_workflow_files(gh.run("git", "merge-base", "origin/main", branch))}
+           if not numbers else {}),
         "commits_ahead_of_main": gh.run("git", "log", "--oneline", f"origin/main..{branch}").splitlines(),
         "on_origin": remote, "ahead_of_origin": ahead, "behind_origin": behind,
         "uncommitted_changes": gh.uncommitted_changes(),
@@ -168,10 +161,6 @@ def create(title: str, body_file: Path, closes: list[int], labels: list[str], mi
     if not {"area", "discipline"} <= {label.split(":")[0] for label in meta["labels"]}:
         sys.exit(f"FAIL labels: the {'issues' if numbers else 'PR (--label)'} need `area:*` and `discipline:*` "
                  f"labels, have {meta['labels']}.")
-    if not numbers and (outside := outside_workflow_files(branch)):
-        # check.py below fails too; this names the way out
-        sys.exit(f"FAIL ticketless: the branch changes files outside the workflow list: {', '.join(outside[:10])}. "
-                 f"It needs an issue (git.md \"Ticketless PRs\"): propose one to the user.")
     errors = check_references(body_file.read_text(), meta)
     if errors:
         sys.exit("FAIL body:\n" + "\n".join(f"  - {e}" for e in errors))
@@ -183,11 +172,11 @@ def create(title: str, body_file: Path, closes: list[int], labels: list[str], mi
         sys.exit(f"FAIL branch: {branch} has no commits ahead of main.")
     # the pre-push checks (title, body incl. Testing evidence, hygiene, format) with the planned title and body;
     # an open PR's labels, milestone and assignees are not checked: the steps below set them from the issues
-    check = subprocess.run([sys.executable, str(CHECK), "--title", title, "--body-file", str(body_file),
+    checks = subprocess.run([sys.executable, str(CHECK), "--title", title, "--body-file", str(body_file),
                             "--ignore-pr"],
                            cwd=gh.ROOT, capture_output=True, text=True)
-    if check.returncode != 0:
-        sys.exit(f"FAIL pre-push checks:\n{check.stdout}{check.stderr}")
+    if checks.returncode != 0:
+        sys.exit(f"FAIL pre-push checks:\n{checks.stdout}{checks.stderr}")
 
     pr = open_pr(branch)
     extra = sorted({label["name"] for label in pr["labels"]} - set(meta["labels"])) if pr else []

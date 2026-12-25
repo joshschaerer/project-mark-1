@@ -33,10 +33,8 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
 
 ## Steps
 1. Run `info`. Stop if there are uncommitted changes, or the work doesn't meet the issue's acceptance criteria yet.
-   On a ticketless branch, check the rule again (git.md "Ticketless PRs"): `outside_workflow_files` is empty, the
-   change needs no decision from the user, and it fits this one PR. If it no longer does, stop and propose an issue
-   (title, type, parent, what's left); once the user approves it, create it (issues.md) and move the work to its
-   branch `<type>/<n>-<topic>` before continuing here.
+   On a ticketless branch, stop if `outside_workflow_files` isn't empty or the change no longer meets git.md
+   "Ticketless PRs", and propose an issue as that section says.
 2. Write the description to a file outside the repo (e.g. `$TMPDIR/pr-<n>.md`), following the template. If `info`
    shows an open PR, start from its current body (`gh pr view --json body`) to keep edits made on GitHub:
    - What, Why, How: from the issue and the commits.
@@ -45,7 +43,7 @@ python3 .claude/skills/open-pr/open_pr.py create --title "<title>" --body-file <
      Rerun anything whose output you don't have from this session; never write output you didn't see.
    - References: the lines from `info`, plus `Follow-up: #n` for new issues found along the way.
    - Title: `type(scope): summary`, the type usually `title_type` from `info`, the scope from the `area:*` label. A
-     lessons-learned PR's title is `chore(<scope>): apply lessons from #<pr#>`.
+     lessons-learned PR's title is in git.md "Ticketless PRs".
 3. Run `/pre-push` with this title and description. Its push step is this skill's step 4.
 4. Run `create`; invoking this skill approves it (git.md "Permissions"). Ask first instead, with the pre-push result and
    the `create --dry-run` output, if `/pre-push` reported open items (its step 4) or this would be the 4th push without

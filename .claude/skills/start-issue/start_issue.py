@@ -36,6 +36,7 @@ TYPES = workflow_list("types")
 
 
 # GitHub's keywords that close an issue from a PR body
+LESSONS_PREFIX = "chore/lessons-pr"  # + the merged PR's number: a lessons-learned PR (git.md "Ticketless PRs")
 CLOSING = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
 
 

@@ -113,13 +113,13 @@ def is_workflow_file(path):
     return any(path.startswith(entry) if entry.endswith("/") else path == entry for entry in WORKFLOW_FILES)
 
 
-def changed_files(base):
-    """The files the PR changes, both names of a rename, as GitHub lists them."""
-    return [f for f in run("git", "diff", "-z", "--name-only", "--no-renames", base, "HEAD").stdout.split("\0") if f]
+def outside_workflow_files(base):
+    """The changed files (both names of a rename, as GitHub lists them) that a ticketless PR may not change."""
+    files = run("git", "diff", "-z", "--name-only", "--no-renames", base, "HEAD").stdout.split("\0")
+    return sorted({f for f in files if f and not is_workflow_file(f)})
 
 
-def check_body(body, branch, files):
-    """`files` is called only for a ticketless body, to get the changed files."""
+def check_body(body, branch, base):
     errors = []
     testing = section(body, "Testing")
     if testing is None:
@@ -129,23 +129,23 @@ def check_body(body, branch, files):
     refs = section(body, "References")
     if refs is None:
         errors.append("Missing a `## References` section.")
-    elif not (re.search(r"^(Closes|Part of|Follow-up:?) #\d+\s*$", refs, re.M | re.I) or re.search(r"^none\s*$", refs, re.M | re.I)):
+        return errors
+    issue_refs = re.findall(r"^(?:Closes|Part of) #(\d+)\s*$", refs, re.M | re.I)
+    ticketless = re.search(r"^none\s*$", refs, re.M | re.I)
+    if not (issue_refs or ticketless or re.search(r"^Follow-up:? #\d+\s*$", refs, re.M | re.I)):
         errors.append("References must contain at least one `Closes #n`, `Part of #n` or `Follow-up: #n` line (or `none`).")
-    else:  # Ticketless PRs: .claude/rules/git.md
-        issue_refs = re.findall(r"^(?:Closes|Part of) #(\d+)\s*$", refs, re.M | re.I)
-        ticketless = re.search(r"^none\s*$", refs, re.M | re.I)
-        match = BRANCH.fullmatch(branch)
-        issue = match and match.group(2)
-        if issue and issue not in issue_refs:
-            errors.append(f"Branch `{branch}` is for issue #{issue}: References need `Closes #{issue}` or `Part of #{issue}`.")
-        if ticketless and issue_refs:
-            errors.append("`none` in References goes only with `Follow-up: #n` lines, not with `Closes` or `Part of`.")
-        if ticketless:
-            outside = sorted({f for f in files() if not is_workflow_file(f)})
-            if outside:
-                errors.append(f"A ticketless PR (References `none`) may change workflow files only, but this one changes: "
-                              f"{', '.join(outside[:10])}{', …' if len(outside) > 10 else ''}. Open an issue for it "
-                              f"(.claude/rules/git.md \"Ticketless PRs\").")
+        return errors
+    # Ticketless PRs: .claude/rules/git.md
+    match = BRANCH.fullmatch(branch)
+    issue = match and match.group(2)
+    if issue and issue not in issue_refs:
+        errors.append(f"Branch `{branch}` is for issue #{issue}: References need `Closes #{issue}` or `Part of #{issue}`.")
+    if ticketless and issue_refs:
+        errors.append("`none` in References goes only with `Follow-up: #n` lines, not with `Closes` or `Part of`.")
+    if ticketless and (outside := outside_workflow_files(base)):
+        errors.append(f"A ticketless PR (References `none`) may change workflow files only, but this one changes: "
+                      f"{', '.join(outside[:10])}{', …' if len(outside) > 10 else ''}. Open an issue for it "
+                      f"(.claude/rules/git.md \"Ticketless PRs\").")
     return errors
 
 
@@ -156,7 +156,7 @@ def check_metadata(branch, pr, body, base):
     if body is None:
         errors.append("No PR yet: pass --body-file <file> to check the Testing and References sections.")
     else:
-        errors += check_body(body, branch, lambda: changed_files(base))
+        errors += check_body(body, branch, base)
     if pr is None:
         return errors, "labels, milestone and assignee are checked once the PR exists"
     labels = [label["name"] for label in pr["labels"]]

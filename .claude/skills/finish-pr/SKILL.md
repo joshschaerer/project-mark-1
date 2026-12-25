@@ -45,8 +45,8 @@ python3 .claude/skills/finish-pr/finish_pr.py finish [<pr>] [--dry-run]
      2. If any A fix was approved: create `lessons.branch` from an up-to-date main (`git switch -c <branch>
         origin/main` after a fetch), and implement the fixes, one commit per lesson (git.md).
      3. Open the PR with `/open-pr`'s steps (its `SKILL.md`, on a ticketless branch), including `/pre-push` and the
-        public review. Title `chore(<scope>): apply lessons from #<pr>`; References `none`, `Lessons from #<pr>`
-        and `Follow-up: #n` per B issue. With only B approved, there is no PR.
+        public review. Title and References as in git.md "Ticketless PRs", with a `Follow-up: #n` per B issue. With
+        only B approved, there is no PR.
      4. Comment on each issue in `lessons.comment_on` (closed by now):
         `gh issue comment <n> --body "Lessons learned (from #<pr>): PR #<x>; follow-ups #<a>, #<b>"`, with `none`
         for a part without any.
