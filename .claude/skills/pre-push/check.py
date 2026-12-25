@@ -140,6 +140,8 @@ def check_body(body, branch, base):
     issue = match and match.group(2)
     if issue and issue not in issue_refs:
         errors.append(f"Branch `{branch}` is for issue #{issue}: References need `Closes #{issue}` or `Part of #{issue}`.")
+    if match and not issue and not ticketless:
+        errors.append(f"Branch `{branch}` has no issue number, so the PR is ticketless: References need `none`.")
     if ticketless and issue_refs:
         errors.append("`none` in References goes only with `Follow-up: #n` lines, not with `Closes` or `Part of`.")
     if ticketless and (outside := outside_workflow_files(base)):

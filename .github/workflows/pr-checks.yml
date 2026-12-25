@@ -115,6 +115,8 @@ jobs:
                 const issue = branchMatch && branchMatch[2];
                 if (issue && !issueRefs.includes(issue))
                   errors.push(`Branch \`${branch}\` is for issue #${issue}: References need \`Closes #${issue}\` or \`Part of #${issue}\`.`);
+                if (branchMatch && !issue && !ticketless)
+                  errors.push(`Branch \`${branch}\` has no issue number, so the PR is ticketless: References need \`none\`.`);
                 if (ticketless && issueRefs.length)
                   errors.push('`none` in References goes only with `Follow-up: #n` lines, not with `Closes` or `Part of`.');
                 if (ticketless) {

@@ -67,7 +67,8 @@ A PR may skip the issue only if all three hold:
 - it fits in one session and one PR.
 
 Its branch is `chore/<topic>` (or another type), its References are `none` plus any `Follow-up: #n` lines, and no
-`Closes` or `Part of` lines. CI fails a `none` PR that touches files outside the list. Open it with `/open-pr`, which
+`Closes` or `Part of` lines. CI fails a branch without an issue number whose References lack `none`, and a `none` PR
+that touches files outside the list. Open it with `/open-pr`, which
 stops when the change no longer meets the rule; then propose an issue (issues.md "Asking first") and move the work to
 its branch.
 
