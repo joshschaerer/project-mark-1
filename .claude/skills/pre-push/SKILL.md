@@ -50,6 +50,6 @@ Push only once the checks pass and the last round was clean. Report the open ite
 out-of-scope fixes and follow-up issues to create; `/open-pr` asks only if there are any. Push with `/open-pr`, also for
 later pushes: it pushes, creates the PR or keeps the open PR's metadata in sync with the issues, and runs the public
 review from git.md "Code review". Only the user can start it: follow its steps only if they invoked it for this branch
-in this session and the push holds only review fixes; otherwise ask them to run `/open-pr`. Housekeeping pushes without
-`/open-pr` need an OK (git.md "Permissions"). The review's summary comment starts with the tally, e.g. `Pre-review: 2
-rounds, 1 finding fixed, 2 dismissed.`
+in this session and the push is its first push or holds only review fixes; otherwise ask them to run `/open-pr`.
+Housekeeping pushes without `/open-pr` need an OK (git.md "Permissions"). The review's summary comment starts with the
+tally, e.g. `Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
