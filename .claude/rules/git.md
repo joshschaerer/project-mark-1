@@ -71,6 +71,8 @@ Both reviews, the silent one in `/pre-push` and the public one below, follow the
   real for later, propose a follow-up issue (issues.md).
 - If a dismissed finding is likely to come back (each review agent starts fresh), add a short code comment at that
   spot with the reason.
+- If a dismissed finding comes back despite such a comment, treat the dismissal as wrong: fix it (preferably in code
+  rather than more text), or ask the user.
 
 Public review:
 1. Post the confirmed findings as inline review comments:
