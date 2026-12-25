@@ -26,13 +26,14 @@ GENERATED = re.compile(r"(^|/)(Binaries|Intermediate|Saved|DerivedDataCache)/")
 os.environ["PATH"] = os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin", os.environ.get("PATH", "")])
 
 
+# From this file, not the cwd: open_pr.py imports this module, so importing it must not depend on or change the cwd.
+ROOT = Path(__file__).resolve().parents[3]
+
+
 def run(*cmd, check=True, input=None):
-    return subprocess.run(cmd, capture_output=True, text=True, check=check, input=input)
+    return subprocess.run(cmd, capture_output=True, text=True, check=check, input=input, cwd=ROOT)
 
 
-START_DIR = Path.cwd()  # relative --body-file paths are resolved from here
-ROOT = Path(run("git", "rev-parse", "--show-toplevel").stdout.strip())
-os.chdir(ROOT)
 WORKFLOW = (ROOT / ".github/workflows/pr-checks.yml").read_text()
 
 
@@ -196,7 +197,7 @@ def check_hygiene():
     wanted = [(path, sha, size) for path, sha, size in entries if size and (path in lfs or size > MAX_FILE_BYTES)]
     heads = {}
     if wanted:
-        batch = subprocess.run(["git", "cat-file", "--batch"], input="".join(f"{sha}\n" for _, sha, _ in wanted).encode(), capture_output=True, check=True).stdout
+        batch = subprocess.run(["git", "cat-file", "--batch"], input="".join(f"{sha}\n" for _, sha, _ in wanted).encode(), capture_output=True, check=True, cwd=ROOT).stdout
         pos = 0
         for path, sha, size in wanted:
             header_end = batch.index(b"\n", pos)
@@ -251,7 +252,7 @@ def main():
 
     pr = None if args.ignore_pr else current_pr()
     title = args.title if args.title is not None else (pr["title"] if pr else None)
-    body = (START_DIR / args.body_file).read_text() if args.body_file else (pr["body"] if pr else None)
+    body = args.body_file.read_text() if args.body_file else (pr["body"] if pr else None)
 
     run("git", "fetch", "--quiet", "origin", "main")
     base = run("git", "merge-base", "origin/main", "HEAD").stdout.strip()
