@@ -46,10 +46,10 @@ Keep a tally: rounds, findings fixed, findings dismissed. Out-of-scope fixes (gi
 proposed follow-up issues aren't made during the loop; list them as open items for step 4.
 
 ## 4. Push
-Push only once the checks pass and the last round was clean. Report the open items: what is still undecided and
-why, out-of-scope fixes and follow-up issues to create; `/open-pr` asks only if there are any. Push with `/open-pr`,
-also for later pushes: it pushes, creates the PR or keeps the open PR's metadata in sync with the issues, and runs the
-public review from git.md "Code review". Only the user can start it: if it isn't loaded in this session yet, ask them
-to run `/open-pr`; otherwise follow its steps. Housekeeping pushes without `/open-pr` need an OK (git.md
-"Permissions"). The review's summary comment starts with the tally, e.g.
-`Pre-review: 2 rounds, 1 finding fixed, 2 dismissed.`
+Push only once the checks pass and the last round was clean. Report the open items: what is still undecided and why,
+out-of-scope fixes and follow-up issues to create; `/open-pr` asks only if there are any. Push with `/open-pr`, also for
+later pushes: it pushes, creates the PR or keeps the open PR's metadata in sync with the issues, and runs the public
+review from git.md "Code review". Only the user can start it: if they haven't invoked it for this branch in this
+session, ask them to run `/open-pr`; otherwise follow its steps. Housekeeping pushes without `/open-pr` need an OK
+(git.md "Permissions"). The review's summary comment starts with the tally, e.g. `Pre-review: 2 rounds, 1 finding fixed,
+2 dismissed.`
