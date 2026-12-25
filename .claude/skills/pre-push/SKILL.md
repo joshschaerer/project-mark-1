@@ -40,8 +40,8 @@ Review and handle findings as in git.md "Code review". Post nothing to the PR du
 a fresh sample, so one empty round is weak evidence.
 Stop and ask the user, with a recommendation, only when:
 - a finding needs a design or scope decision;
-- the loop doesn't converge: fixed findings come back, or fixes keep causing new ones (for dismissed findings that
-  come back, see git.md "Code review");
+- the loop doesn't converge: the same findings come back (unless git.md "Code review" says to fix them), or fixes keep
+  causing new ones;
 - 8 rounds have passed.
 
 Keep a tally: rounds, findings fixed, findings dismissed. Out-of-scope fixes (git.md "One topic per PR") and
