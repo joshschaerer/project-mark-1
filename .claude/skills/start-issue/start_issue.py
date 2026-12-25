@@ -2,6 +2,7 @@
 """Usage:
   python3 .claude/skills/start-issue/start_issue.py info <n>
   python3 .claude/skills/start-issue/start_issue.py start <n> <branch> [--dry-run]
+  python3 .claude/skills/start-issue/start_issue.py board <n> <Field>=<value> ... [--dry-run]
 """
 from __future__ import annotations
 
@@ -258,8 +259,39 @@ def start(number: int, branch: str, dry_run: bool) -> None:
         print(f"{'would' if dry_run else 'ok  '} {label}")
 
 
+def board(number: int, pairs: list[str], dry_run: bool) -> None:
+    """Set single-select board fields of an issue, e.g. Status=Ready Priority=P1 Size=S (issues.md "Fields").
+    Checks every field and value first, so a typo changes nothing."""
+    fields = {f["name"]: f for f in board_fields()}
+    item = board_items(list(fields.values())).get(number)
+    if item is None:
+        sys.exit(f"FAIL #{number} is not on the board. Create it with --project \"Project Mark 1\".")
+    body = []
+    for pair in pairs:
+        name, _, value = pair.partition("=")
+        field = fields.get(name)
+        if field is None:
+            sys.exit(f"FAIL field '{name}': not one of {', '.join(fields)}.")
+        options = {o["name"]["raw"]: o["id"] for o in field["options"]}
+        if value not in options:
+            sys.exit(f"FAIL {name}={value}: not one of {', '.join(options)}.")
+        body.append((name, value, {"id": field["id"], "value": options[value]}))
+    for name, value, change in body:
+        current = item["fields"].get(name)
+        if current == value:
+            print(f"ok   #{number} {name} already {value}")
+            continue
+        if not dry_run:
+            run("gh", "api", "-X", "PATCH", f"{PROJECT}/items/{item['id']}", "--input", "-",
+                input=json.dumps({"fields": [change]}))
+        print(f"{'would' if dry_run else 'ok  '} #{number} {name}: {current} -> {value}")
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
+    if len(args) >= 3 and args[0] == "board" and args[1].lstrip("#").isdigit() and all("=" in a for a in args[2:]):
+        board(int(args[1].lstrip("#")), args[2:], "--dry-run" in sys.argv)
+        return 0
     if len(args) in (2, 3) and args[1].lstrip("#").isdigit():
         number = int(args[1].lstrip("#"))
         if args[0] == "info" and len(args) == 2:

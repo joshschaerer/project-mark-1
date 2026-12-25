@@ -19,7 +19,7 @@ All work is tracked as GitHub issues in `joshschaerer/project-mark-1`, on the bo
   gh issue create --type <Epic|Feature|Task|Bug> --title "<title>" --body "<the form's headings, filled in>" \
     --label area:<x> --label discipline:<y> --milestone <name> --project "Project Mark 1" --assignee @me
   gh issue edit <parent> --add-sub-issue <new#>
-  gh project item-edit 1 --owner joshschaerer --url <issue url> --field Status --value <status>   # then Priority, Size
+  python3 .claude/skills/start-issue/start_issue.py board <new#> Status=<status> Priority=<P0-P2> Size=<S|M|L>
   ```
   `--type` and `--add-sub-issue` need a recent gh (verified with 2.108).
 
